@@ -1,0 +1,733 @@
+'use client';
+
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  Bell,
+  CheckCircle2,
+  Clock,
+  FileUp,
+  Home,
+  KeyRound,
+  Mic,
+  Phone,
+  PhoneCall,
+  Plus,
+  Send,
+  Sparkles,
+  User,
+  Wifi,
+  X,
+} from 'lucide-react';
+import VoiceCallOverlay from '@/components/VoiceCallOverlay';
+
+interface ChatMessage {
+  id: string | number;
+  role: 'user' | 'assistant';
+  content: string;
+  time: string;
+  special_action?: { type?: string } | null;
+}
+
+function ChatWorkspace() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlSession = searchParams.get('session_id');
+  const urlPrompt = searchParams.get('prompt');
+
+  const [authChecked, setAuthChecked] = useState(false);
+  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  const [lang, setLang] = useState<'id' | 'en'>('id');
+  const [sessionId, setSessionId] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [hasUserMessaged, setHasUserMessaged] = useState(false);
+
+  const [voiceCallOpen, setVoiceCallOpen] = useState(false);
+  const [isMicRecording, setIsMicRecording] = useState(false);
+  const [bookingModalOpen, setBookingModalOpen] = useState(false);
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
+
+  const [bkgName, setBkgName] = useState('');
+  const [bkgPhone, setBkgPhone] = useState('');
+  const [bkgEmail, setBkgEmail] = useState('');
+  const [bkgRoomType, setBkgRoomType] = useState('Deluxe King Room');
+  const [bkgCheckin, setBkgCheckin] = useState('');
+  const [bkgCheckout, setBkgCheckout] = useState('');
+  const [bkgGuests, setBkgGuests] = useState(2);
+  const [bkgRequests, setBkgRequests] = useState('');
+  const [bkgSubmitting, setBkgSubmitting] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const micRecRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d?.authenticated) {
+          router.push('/login');
+          return;
+        }
+        setUser(d.user);
+        setAuthChecked(true);
+      })
+      .catch(() => router.push('/login'));
+  }, [router]);
+
+  useEffect(() => {
+    const savedLang = (localStorage.getItem('aegora_lang') as 'id' | 'en') || 'id';
+    setLang(savedLang);
+
+    const sid =
+      urlSession ||
+      localStorage.getItem('aegora_session_id') ||
+      `aegora_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
+    localStorage.setItem('aegora_session_id', sid);
+    setSessionId(sid);
+
+    if (urlPrompt) {
+      setInput(urlPrompt);
+    }
+
+    const today = new Date();
+    const tomorrow = new Date();
+    tomorrow.setDate(today.getDate() + 1);
+    setBkgCheckin(today.toISOString().split('T')[0]);
+    setBkgCheckout(tomorrow.toISOString().split('T')[0]);
+
+    if (urlSession) {
+      fetch(`/api/chat/history?session_id=${encodeURIComponent(urlSession)}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.data?.messages?.length > 0) {
+            setMessages(d.data.messages);
+            setHasUserMessaged(true);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [urlPrompt, urlSession]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isSending]);
+
+  const sendMessageText = useCallback(
+    async (textToSend: string): Promise<string> => {
+      const clean = textToSend.trim();
+      if (!clean || !sessionId) return '';
+
+      setHasUserMessaged(true);
+      const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
+      setMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: 'user', content: clean, time: nowStr }]);
+      setInput('');
+      setIsSending(true);
+
+      try {
+        const res = await fetch('/api/chat/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: clean, session_id: sessionId, locale: lang }),
+        });
+        const data = await res.json();
+        const assistant = data?.data?.assistant_message;
+        if (assistant) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: assistant.id || `a_${Date.now()}`,
+              role: 'assistant',
+              content: assistant.content,
+              time: assistant.time || nowStr,
+              special_action: assistant.special_action,
+            },
+          ]);
+          if (assistant.special_action?.type === 'booking_form') {
+            setBookingModalOpen(true);
+          }
+          return assistant.content;
+        }
+      } catch {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err_${Date.now()}`,
+            role: 'assistant',
+            content: 'Mohon maaf, sistem concierge sedang mengalami kendala jaringan.',
+            time: nowStr,
+          },
+        ]);
+      } finally {
+        setIsSending(false);
+      }
+      return '';
+    },
+    [lang, sessionId]
+  );
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSending && input.trim()) {
+      sendMessageText(input);
+    }
+  };
+
+  const toggleMicStt = () => {
+    if (isMicRecording) {
+      micRecRef.current?.stop();
+      setIsMicRecording(false);
+      return;
+    }
+
+    const SR =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+    if (!SR) {
+      alert('Browser Anda tidak mendukung pengenalan suara.');
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rec = new (SR as any)();
+    micRecRef.current = rec;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = lang === 'en' ? 'en-US' : 'id-ID';
+    const base = input ? input + ' ' : '';
+
+    rec.onstart = () => setIsMicRecording(true);
+    rec.onresult = (ev: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => {
+      let final = '';
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) final += t;
+        else interim += t;
+      }
+      setInput((base + final + interim).trim());
+    };
+    rec.onerror = () => setIsMicRecording(false);
+    rec.onend = () => setIsMicRecording(false);
+    rec.start();
+  };
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !sessionId) return;
+
+    setHasUserMessaged(true);
+    setIsSending(true);
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('session_id', sessionId);
+    fd.append('locale', lang);
+
+    try {
+      const res = await fetch('/api/chat/upload-pdf', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data?.status === 'success') {
+        const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
+        setMessages((prev) => [
+          ...prev,
+          { id: `pdf_u_${Date.now()}`, role: 'user', content: `[Mengunggah Dokumen PDF: ${data.data.file_name}]`, time: nowStr },
+          { id: `pdf_a_${Date.now()}`, role: 'assistant', content: data.data.assistant_reply, time: nowStr },
+        ]);
+      }
+    } finally {
+      setIsSending(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleBookingSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBkgSubmitting(true);
+    try {
+      const res = await fetch('/api/chat/booking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_id: sessionId,
+          guest_name: bkgName,
+          guest_phone: bkgPhone,
+          guest_email: bkgEmail,
+          room_type: bkgRoomType,
+          check_in_date: bkgCheckin,
+          check_out_date: bkgCheckout,
+          guest_count: bkgGuests,
+          special_requests: bkgRequests,
+        }),
+      });
+      const data = await res.json();
+      if (data?.status === 'success') {
+        setBookingModalOpen(false);
+        const d = data.data;
+        const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bkg_${Date.now()}`,
+            role: 'assistant',
+            content: `Reservasi Berhasil Dicatat! Kode Booking: ${d.booking_code} | Tamu: ${d.guest_name} | Kamar: ${d.room_type} (${d.check_in} - ${d.check_out}). Tim hotel akan menghubungi WhatsApp Anda (${d.phone}).`,
+            time: nowStr,
+          },
+        ]);
+      }
+    } finally {
+      setBkgSubmitting(false);
+    }
+  };
+
+  const handleNewChat = () => {
+    const newSid = `aegora_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
+    localStorage.setItem('aegora_session_id', newSid);
+    setSessionId(newSid);
+    setMessages([]);
+    setHasUserMessaged(false);
+    router.push('/chat');
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FAF5E8] text-xs font-semibold text-[#571724]">
+        Memverifikasi sesi tamu...
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF5E8]">
+      <header className="w-full bg-[#FAF5E8]/90 backdrop-blur-md border-b border-[#EBE1CF] px-4 sm:px-8 py-3 sticky top-0 z-40">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-3 group">
+            <div className="w-11 h-11 rounded-xl overflow-hidden border border-[#571724]/20 shadow-xs shrink-0 bg-[#350711]">
+              <img src="/images/aegora-logo.jpg" alt="Aegora Assist Logo" className="w-full h-full object-cover" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="font-serif font-bold text-lg text-[#3A111C] tracking-tight">Aegora Assist</h1>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  ONLINE
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-500 hidden sm:block">Your Hotel Assistant, Available 24/7</p>
+            </div>
+          </Link>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-stone-700 text-xs font-semibold hover:bg-[#EFE7D4] transition"
+            >
+              <Home className="w-3.5 h-3.5 text-[#571724]" />
+              <span>Beranda</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setStaffModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[#4A1521] text-xs font-semibold hover:bg-[#F0E6D2] border border-[#DFCFA8] transition"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{lang === 'en' ? 'Contact Staff' : 'Hubungi Staf'}</span>
+            </button>
+
+            <div className="flex items-center text-[11px] font-semibold bg-[#EFE7D4] p-0.5 rounded-xl border border-[#DFCFA8]">
+              <button
+                type="button"
+                onClick={() => {
+                  setLang('id');
+                  localStorage.setItem('aegora_lang', 'id');
+                }}
+                className={`px-2.5 py-1 rounded-lg transition ${
+                  lang === 'id' ? 'text-[#571724] font-bold bg-[#FAF5E8] shadow-xs' : 'text-stone-500'
+                }`}
+              >
+                ID
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLang('en');
+                  localStorage.setItem('aegora_lang', 'en');
+                }}
+                className={`px-2.5 py-1 rounded-lg transition ${
+                  lang === 'en' ? 'text-[#571724] font-bold bg-[#FAF5E8] shadow-xs' : 'text-stone-500'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
+            {user && (
+              <Link
+                href="/profile"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#F5EAD4] border border-[#DFCFA8] text-[#571724] hover:bg-[#ECE0C6] transition"
+              >
+                <User className="w-3.5 h-3.5" />
+                <span className="max-w-[100px] truncate">{user.name}</span>
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={handleNewChat}
+              title="Percakapan Baru"
+              className="p-2 rounded-xl text-stone-600 hover:bg-[#EFE7D4] border border-[#DFCFA8] transition"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 pt-3 pb-40 flex flex-col space-y-5">
+        <div className="w-full bg-[#FAF5E8]/80 border border-[#E9DFCB] rounded-2xl px-4 py-2.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#571724]" />
+            <div>
+              <h2 className="text-xs sm:text-sm font-bold text-[#3B121C]">Aegora Assist Concierge</h2>
+              <p className="text-[11px] text-stone-500">Online • Respon instan dalam hitungan detik | PT Aegora Hospitality</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/profile"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F5EAD4] text-[#571724] border border-[#DFCFA8] hover:bg-[#EFE3CF]"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Riwayat Chat</span>
+            </Link>
+            <div className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F8E3D8] text-[#571724] border border-[#ECD1C3]">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Terverifikasi Tamu</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Welcome Card */}
+        <div className="w-full bg-[#FAF5E8] border border-[#E8DFC9] rounded-3xl p-5 sm:p-7 shadow-xs space-y-4">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl overflow-hidden border border-[#571724]/20 shadow-sm shrink-0 bg-[#350711]">
+              <img src="/images/aegora-logo.jpg" alt="Aegora" className="w-full h-full object-cover" />
+            </div>
+            <div>
+              <span className="text-[10px] font-bold tracking-widest text-[#7C2436] uppercase">
+                LAYANAN KERAMAHAN DIGITAL
+              </span>
+              <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#3B121C]">
+                Selamat Datang di Aegora Hotel
+              </h2>
+            </div>
+          </div>
+          <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+            Saya <strong>Aegora Assist</strong>, asisten virtual pribadi Anda. Ketik atau gunakan tombol <strong>Voice Call</strong> untuk bertanya seputar reservasi kamar, pesan menu The Verandah, atau permintaan housekeeping.
+          </p>
+        </div>
+
+        {/* Messages */}
+        <div className="space-y-4">
+          {messages.map((m) =>
+            m.role === 'user' ? (
+              <div key={m.id} className="flex justify-end">
+                <div className="max-w-xl flex flex-col items-end">
+                  <div className="bg-[#F8F2E4] border border-[#E7DDC5] rounded-2xl rounded-tr-xs px-5 py-3.5 shadow-2xs text-stone-800 text-xs sm:text-sm whitespace-pre-wrap">
+                    {m.content}
+                  </div>
+                  <span className="text-[10px] text-stone-400 mt-1">{m.time}</span>
+                </div>
+              </div>
+            ) : (
+              <div key={m.id} className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl overflow-hidden border border-[#571724]/20 shrink-0 bg-[#350711]">
+                  <img src="/images/aegora-logo.jpg" alt="Aegora" className="w-full h-full object-cover" />
+                </div>
+                <div className="max-w-2xl space-y-1">
+                  <div className="bg-[#FBF8F1] border border-[#E9DFCE] rounded-2xl rounded-tl-sm px-5 py-3.5 shadow-xs text-stone-700 text-xs sm:text-sm whitespace-pre-wrap leading-relaxed">
+                    {m.content}
+                    {m.special_action?.type === 'booking_form' && (
+                      <div className="mt-3">
+                        <button
+                          type="button"
+                          onClick={() => setBookingModalOpen(true)}
+                          className="px-4 py-2 rounded-xl bg-[#571724] text-white text-xs font-bold hover:bg-[#440F1B] transition"
+                        >
+                          Buka Formulir Reservasi Kamar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-stone-400">{m.time}</span>
+                </div>
+              </div>
+            )
+          )}
+
+          {isSending && (
+            <div className="flex items-center gap-2 text-xs text-stone-500 pl-11">
+              <span className="w-2 h-2 rounded-full bg-[#571724] animate-bounce" />
+              <span>Aegora Assist sedang merespons...</span>
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+      </main>
+
+      {/* Bottom Input Bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-30 bg-gradient-to-t from-[#FAF5E8] via-[#FAF5E8]/95 to-transparent pt-3 pb-3 px-3 sm:px-6">
+        <div className="max-w-5xl mx-auto space-y-2.5">
+          {!hasUserMessaged && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+              {[
+                { icon: KeyRound, label: 'Check-out ekspres?', prompt: 'Bagaimana cara check-out ekspres tanpa antre?' },
+                { icon: Sparkles, label: 'Pesan Kamar', prompt: 'Saya ingin pesan kamar hotel sekarang' },
+                { icon: Bell, label: 'Minta 2 handuk ke kamar 304', prompt: 'Minta tambahan 2 handuk dan sikat gigi ke kamar 304' },
+                { icon: Wifi, label: 'Password Wi-Fi hotel', prompt: 'Berapa nama jaringan dan password Wi-Fi hotel?' },
+              ].map((q) => {
+                const QIcon = q.icon;
+                return (
+                  <button
+                    key={q.label}
+                    type="button"
+                    onClick={() => sendMessageText(q.prompt)}
+                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FAF5E8] hover:bg-[#F0E6D2] border border-[#DFCFA8] text-stone-700 font-medium transition"
+                  >
+                    <QIcon className="w-3.5 h-3.5 text-[#571724]" />
+                    <span>{q.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleFormSubmit}
+            className="flex items-center gap-2 bg-[#FBF8F1] border border-[#DFCFA8] rounded-2xl p-2 shadow-lg"
+          >
+            <input ref={fileInputRef} type="file" accept="application/pdf" className="hidden" onChange={handlePdfUpload} />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Upload PDF"
+              className="p-2.5 rounded-xl text-stone-600 hover:bg-[#EFE7D4] transition"
+            >
+              <FileUp className="w-4 h-4" />
+            </button>
+
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={
+                lang === 'en'
+                  ? 'Ask anything about reservations, facilities, or check-in...'
+                  : 'Tanyakan apa saja seputar reservasi, fasilitas, atau check-in...'
+              }
+              className="flex-1 bg-transparent text-xs sm:text-sm text-stone-800 px-2 py-2 focus:outline-none"
+            />
+
+            <button
+              type="button"
+              onClick={toggleMicStt}
+              title="Speech to Text"
+              className={`p-2.5 rounded-xl transition ${
+                isMicRecording ? 'aegora-mic-recording' : 'text-stone-600 hover:bg-[#EFE7D4]'
+              }`}
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVoiceCallOpen(true)}
+              title="Mulai Panggilan Suara (Deepgram)"
+              className="p-2.5 rounded-xl bg-[#EFE5D3] text-[#571724] hover:bg-[#E4D5BB] transition"
+            >
+              <PhoneCall className="w-4 h-4" />
+            </button>
+
+            <button
+              type="submit"
+              disabled={isSending || !input.trim()}
+              className="p-2.5 px-4 rounded-xl bg-[#571724] text-white hover:bg-[#440F1B] disabled:opacity-50 transition"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      </div>
+
+      {voiceCallOpen && (
+        <VoiceCallOverlay
+          lang={lang}
+          sessionId={sessionId}
+          onClose={() => setVoiceCallOpen(false)}
+          onOpenBookingModal={() => setBookingModalOpen(true)}
+          onFallbackSendMessage={sendMessageText}
+        />
+      )}
+
+      {/* Booking Modal */}
+      {bookingModalOpen && (
+        <div className="fixed inset-0 z-[10000] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FBF8F1] border border-[#E5DAC4] rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E9DFCE] pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#571724] text-amber-200 flex items-center justify-center">
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-serif text-lg font-bold text-[#3B121C]">Formulir Reservasi Kamar</h3>
+                  <p className="text-xs text-stone-500">Pemesanan instan tanpa perlu check-in manual</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setBookingModalOpen(false)} className="text-stone-500 p-1">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleBookingSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Nama Lengkap Tamu</label>
+                <input
+                  type="text"
+                  required
+                  value={bkgName}
+                  onChange={(e) => setBkgName(e.target.value)}
+                  placeholder="Contoh: Bpk. Hendra Wijaya"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">No. WhatsApp</label>
+                  <input
+                    type="tel"
+                    required
+                    value={bkgPhone}
+                    onChange={(e) => setBkgPhone(e.target.value)}
+                    placeholder="081234567890"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Email (Opsional)</label>
+                  <input
+                    type="email"
+                    value={bkgEmail}
+                    onChange={(e) => setBkgEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Tipe Kamar</label>
+                <select
+                  value={bkgRoomType}
+                  onChange={(e) => setBkgRoomType(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
+                >
+                  <option value="Deluxe King Room">Deluxe King Room (IDR 1.250.000++ / malam)</option>
+                  <option value="Executive Club Suite">Executive Club Suite (IDR 2.450.000++ / malam)</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Check-in</label>
+                  <input
+                    type="date"
+                    required
+                    value={bkgCheckin}
+                    onChange={(e) => setBkgCheckin(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Check-out</label>
+                  <input
+                    type="date"
+                    required
+                    value={bkgCheckout}
+                    onChange={(e) => setBkgCheckout(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Jumlah Tamu</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={bkgGuests}
+                    onChange={(e) => setBkgGuests(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Permintaan Khusus</label>
+                <input
+                  type="text"
+                  value={bkgRequests}
+                  onChange={(e) => setBkgRequests(e.target.value)}
+                  placeholder="Contoh: Honeymoon decoration, non-smoking"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={bkgSubmitting}
+                className="w-full py-3 rounded-xl bg-[#571724] text-white font-bold hover:bg-[#440F1B] transition"
+              >
+                {bkgSubmitting ? 'Mengirim Reservasi...' : 'Kirim Reservasi ke Pihak Hotel'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Staff Contact Modal */}
+      {staffModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FBF8F1] border border-[#E5DAC4] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E9DFCE] pb-3">
+              <h3 className="font-serif text-lg font-bold text-[#3B121C]">Hubungi Tim Resepsionis</h3>
+              <button type="button" onClick={() => setStaffModalOpen(false)}>
+                <X className="w-5 h-5 text-stone-500" />
+              </button>
+            </div>
+            <p className="text-xs text-stone-600">
+              Tekan angka <strong>0</strong> pada intercom kamar atau hubungi WhatsApp Concierge kami di{' '}
+              <strong>+62 812-3456-7890</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setStaffModalOpen(false);
+                sendMessageText('Halo, saya ingin meminta staf resepsionis menghubungi kamar saya.');
+              }}
+              className="w-full py-2.5 rounded-xl bg-[#571724] text-white text-xs font-bold hover:bg-[#440F1B]"
+            >
+              Minta Panggilan Staf ke Kamar
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#FAF5E8] text-xs">Memuat...</div>}>
+      <ChatWorkspace />
+    </Suspense>
+  );
+}

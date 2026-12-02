@@ -1,0 +1,170 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            Int            @id @default(autoincrement())
+  name          String
+  email         String         @unique
+  role          String         @default("user")
+  phone         String?
+  password      String
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  conversations Conversation[]
+
+  @@map("users")
+}
+
+model Conversation {
+  id        Int       @id @default(autoincrement())
+  userId    Int?      @map("user_id")
+  sessionId String    @unique @map("session_id")
+  title     String    @default("Percakapan Baru")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages  Message[]
+
+  @@map("conversations")
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversationId Int          @map("conversation_id")
+  role           String       @default("user")
+  content        String       @db.Text
+  facilityData   Json?        @map("facility_data")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@map("messages")
+}
+
+model HotelSetting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  value     String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("hotel_settings")
+}
+
+model Room {
+  id            Int      @id @default(autoincrement())
+  name          String
+  slug          String   @unique
+  category      String   @default("deluxe")
+  pricePerNight Decimal  @map("price_per_night") @db.Decimal(12, 2)
+  taxPercent    Int      @default(21) @map("tax_percent")
+  capacity      Int      @default(2)
+  sizeSqm       Int      @default(36) @map("size_sqm")
+  bedType       String   @default("1 King Bed") @map("bed_type")
+  totalUnits    Int      @default(5) @map("total_units")
+  isAvailable   Boolean  @default(true) @map("is_available")
+  facilities    Json?
+  description   String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("rooms")
+}
+
+model HotelKnowledge {
+  id             Int      @id @default(autoincrement())
+  category       String   @default("facility")
+  title          String
+  content        String   @db.Text
+  contentEn      String?  @map("content_en") @db.Text
+  location       String?
+  operatingHours String?  @map("operating_hours")
+  extraFee       String?  @map("extra_fee")
+  isActive       Boolean  @default(true) @map("is_active")
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("hotel_knowledge")
+}
+
+model HousekeepingTicket {
+  id         Int      @id @default(autoincrement())
+  ticketCode String   @unique @map("ticket_code")
+  sessionId  String?  @map("session_id")
+  roomNumber String?  @map("room_number")
+  items      String   @db.Text
+  status     String   @default("pending")
+  notes      String?  @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("housekeeping_tickets")
+}
+
+model RoomOrder {
+  id            Int      @id @default(autoincrement())
+  orderCode     String   @unique @map("order_code")
+  sessionId     String?  @map("session_id")
+  roomNumber    String?  @map("room_number")
+  type          String
+  itemsJson     Json     @map("items_json")
+  totalAmount   Decimal  @default(0) @map("total_amount") @db.Decimal(12, 2)
+  billedToFolio Boolean  @default(true) @map("billed_to_folio")
+  status        String   @default("confirmed")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("room_orders")
+}
+
+model GuestBooking {
+  id              Int      @id @default(autoincrement())
+  bookingCode     String   @unique @map("booking_code")
+  sessionId       String?  @map("session_id")
+  guestName       String   @map("guest_name")
+  guestPhone      String   @map("guest_phone")
+  guestEmail      String?  @map("guest_email")
+  roomType        String   @map("room_type")
+  checkInDate     DateTime @map("check_in_date") @db.Date
+  checkOutDate    DateTime @map("check_out_date") @db.Date
+  guestCount      Int      @default(2) @map("guest_count")
+  specialRequests String?  @map("special_requests") @db.Text
+  status          String   @default("pending_hotel_contact")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("guest_bookings")
+}
+
+model UrgentEscalation {
+  id           Int      @id @default(autoincrement())
+  sessionId    String?  @map("session_id")
+  roomNumber   String?  @map("room_number")
+  guestMessage String   @map("guest_message") @db.Text
+  sentiment    String   @default("angry")
+  priority     String   @default("high")
+  status       String   @default("open")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("urgent_escalations")
+}
+
+model ChatDocument {
+  id            Int      @id @default(autoincrement())
+  sessionId     String?  @map("session_id")
+  fileName      String   @map("file_name")
+  filePath      String   @map("file_path")
+  extractedText String?  @map("extracted_text") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("chat_documents")
+}
