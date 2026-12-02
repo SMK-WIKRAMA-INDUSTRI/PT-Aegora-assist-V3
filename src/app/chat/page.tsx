@@ -30,11 +30,43 @@ interface ChatMessage {
   special_action?: { type?: string } | null;
 }
 
+function renderMessageContent(content: string) {
+  const renderInline = (text: string, keyPrefix: string) =>
+    text.split(/(\*\*[^*]+?\*\*)/g).map((part, index) =>
+      part.startsWith('**') && part.endsWith('**') ? (
+        <strong key={`${keyPrefix}-${index}`} className="font-bold text-stone-800">
+          {part.slice(2, -2)}
+        </strong>
+      ) : (
+        <span key={`${keyPrefix}-${index}`}>{part}</span>
+      )
+    );
+
+  return content.split(/\r?\n/).map((line, index) => {
+    const bullet = line.match(/^\s*[-*•]\s+(.+)$/);
+    if (bullet) {
+      return (
+        <div key={index} className="flex items-start gap-2">
+          <span aria-hidden="true" className="shrink-0">•</span>
+          <span>{renderInline(bullet[1], `line-${index}`)}</span>
+        </div>
+      );
+    }
+
+    return line ? (
+      <div key={index}>{renderInline(line, `line-${index}`)}</div>
+    ) : (
+      <div key={index} className="h-2" />
+    );
+  });
+}
+
 function ChatWorkspace() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const urlSession = searchParams.get('session_id');
   const urlPrompt = searchParams.get('prompt');
+  const urlNewChat = searchParams.get('new') === '1';
 
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<{ name: string; role: string } | null>(null);
@@ -84,6 +116,7 @@ function ChatWorkspace() {
 
     const sid =
       urlSession ||
+      (urlNewChat ? `aegora_${Math.random().toString(36).slice(2, 10)}_${Date.now()}` : null) ||
       localStorage.getItem('aegora_session_id') ||
       `aegora_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
     localStorage.setItem('aegora_session_id', sid);
@@ -110,7 +143,7 @@ function ChatWorkspace() {
         })
         .catch(() => {});
     }
-  }, [urlPrompt, urlSession]);
+  }, [urlPrompt, urlSession, urlNewChat]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -303,14 +336,14 @@ function ChatWorkspace() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF5E8]">
-      <header className="w-full bg-[#FAF5E8]/90 backdrop-blur-md border-b border-[#EBE1CF] px-4 sm:px-8 py-3 sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-3 group">
+      <header className="w-full bg-[#FAF5E8]/90 backdrop-blur-md border-b border-[#EBE1CF] px-3 sm:px-8 py-3 sticky top-0 z-40">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
+          <Link href="/" className="flex items-center gap-2 sm:gap-3 group min-w-0">
             <div className="w-11 h-11 rounded-xl overflow-hidden border border-[#571724]/20 shadow-xs shrink-0 bg-[#350711]">
               <img src="/images/aegora-logo.jpg" alt="Aegora Assist Logo" className="w-full h-full object-cover" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="hidden min-[380px]:block">
+              <div className="flex items-center gap-1 sm:gap-2">
                 <h1 className="font-serif font-bold text-lg text-[#3A111C] tracking-tight">Aegora Assist</h1>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -333,7 +366,7 @@ function ChatWorkspace() {
             <button
               type="button"
               onClick={() => setStaffModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[#4A1521] text-xs font-semibold hover:bg-[#F0E6D2] border border-[#DFCFA8] transition"
+              className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-[#4A1521] text-xs font-semibold hover:bg-[#F0E6D2] border border-[#DFCFA8] transition"
             >
               <Phone className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{lang === 'en' ? 'Contact Staff' : 'Hubungi Staf'}</span>
@@ -369,10 +402,10 @@ function ChatWorkspace() {
             {user && (
               <Link
                 href="/profile"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#F5EAD4] border border-[#DFCFA8] text-[#571724] hover:bg-[#ECE0C6] transition"
+                className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#F5EAD4] border border-[#DFCFA8] text-[#571724] hover:bg-[#ECE0C6] transition"
               >
                 <User className="w-3.5 h-3.5" />
-                <span className="max-w-[100px] truncate">{user.name}</span>
+                <span className="hidden sm:inline max-w-[100px] truncate">{user.name}</span>
               </Link>
             )}
 
@@ -437,21 +470,21 @@ function ChatWorkspace() {
           {messages.map((m) =>
             m.role === 'user' ? (
               <div key={m.id} className="flex justify-end">
-                <div className="max-w-xl flex flex-col items-end">
-                  <div className="bg-[#F8F2E4] border border-[#E7DDC5] rounded-2xl rounded-tr-xs px-5 py-3.5 shadow-2xs text-stone-800 text-xs sm:text-sm whitespace-pre-wrap">
+                <div className="max-w-xl min-w-0 flex flex-col items-end">
+                  <div className="bg-[#F8F2E4] border border-[#E7DDC5] rounded-2xl rounded-tr-xs px-4 sm:px-5 py-3.5 shadow-2xs text-stone-800 text-xs sm:text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                     {m.content}
                   </div>
                   <span className="text-[10px] text-stone-400 mt-1">{m.time}</span>
                 </div>
               </div>
             ) : (
-              <div key={m.id} className="flex items-start gap-3">
+              <div key={m.id} className="flex items-start gap-3 min-w-0">
                 <div className="w-8 h-8 rounded-xl overflow-hidden border border-[#571724]/20 shrink-0 bg-[#350711]">
                   <img src="/images/aegora-logo.jpg" alt="Aegora" className="w-full h-full object-cover" />
                 </div>
-                <div className="max-w-2xl space-y-1">
-                  <div className="bg-[#FBF8F1] border border-[#E9DFCE] rounded-2xl rounded-tl-sm px-5 py-3.5 shadow-xs text-stone-700 text-xs sm:text-sm whitespace-pre-wrap leading-relaxed">
-                    {m.content}
+                <div className="max-w-2xl min-w-0 flex-1 space-y-1">
+                  <div className="bg-[#FBF8F1] border border-[#E9DFCE] rounded-2xl rounded-tl-sm px-4 sm:px-5 py-3.5 shadow-xs text-stone-700 text-xs sm:text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
+                    {renderMessageContent(m.content)}
                     {m.special_action?.type === 'booking_form' && (
                       <div className="mt-3">
                         <button
@@ -576,19 +609,19 @@ function ChatWorkspace() {
 
       {/* Booking Modal */}
       {bookingModalOpen && (
-        <div className="fixed inset-0 z-[10000] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FBF8F1] border border-[#E5DAC4] rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[10000] bg-black/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-[#FBF8F1] border border-[#E5DAC4] rounded-2xl sm:rounded-3xl max-w-lg w-full p-4 sm:p-7 shadow-2xl space-y-4 max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between border-b border-[#E9DFCE] pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#571724] text-amber-200 flex items-center justify-center">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#571724] text-amber-200 flex items-center justify-center shrink-0">
                   <Bell className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-serif text-lg font-bold text-[#3B121C]">Formulir Reservasi Kamar</h3>
-                  <p className="text-xs text-stone-500">Pemesanan instan tanpa perlu check-in manual</p>
+                <div className="min-w-0">
+                  <h3 className="font-serif text-sm sm:text-lg font-bold text-[#3B121C]">Formulir Reservasi Kamar</h3>
+                  <p className="text-[10px] sm:text-xs text-stone-500">Pemesanan instan tanpa perlu check-in manual</p>
                 </div>
               </div>
-              <button type="button" onClick={() => setBookingModalOpen(false)} className="text-stone-500 p-1">
+              <button type="button" aria-label="Tutup formulir reservasi" onClick={() => setBookingModalOpen(false)} className="text-stone-500 p-1 shrink-0">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -605,7 +638,7 @@ function ChatWorkspace() {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">No. WhatsApp</label>
                   <input
@@ -638,7 +671,7 @@ function ChatWorkspace() {
                   <option value="Executive Club Suite">Executive Club Suite (IDR 2.450.000++ / malam)</option>
                 </select>
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Check-in</label>
                   <input

@@ -255,7 +255,8 @@ export default function LandingPage() {
                 Dirancang untuk kenyamanan istirahat maksimal, dilengkapi Smart TV 55&quot;, koneksi Wi-Fi berkecepatan tinggi, dan complimentary amenities artisanal.
               </p>
               <Link
-                href="/chat?prompt=Saya%20ingin%20memesan%20Deluxe%20King%20Room"
+                href="/chat?new=1&prompt=Saya%20ingin%20memesan%20Deluxe%20King%20Room"
+                scroll={false}
                 className="block text-center py-2.5 rounded-xl bg-[#571724] text-white text-xs font-semibold hover:bg-[#450F1B] transition"
               >
                 Pesan Kamar Ini via Chat
@@ -285,7 +286,8 @@ export default function LandingPage() {
                 Kemewahan tanpa kompromi dengan sajian Evening Cocktails &amp; Canapés gratis di Club Lounge, ruang tamu terpisah, dan layanan personal concierge prioritas.
               </p>
               <Link
-                href="/chat?prompt=Saya%20ingin%20memesan%20Executive%20Club%20Suite"
+                href="/chat?new=1&prompt=Saya%20ingin%20memesan%20Executive%20Club%20Suite"
+                scroll={false}
                 className="block text-center py-2.5 rounded-xl bg-[#571724] text-white text-xs font-semibold hover:bg-[#450F1B] transition"
               >
                 Pesan Suite Ini via Chat
@@ -369,7 +371,8 @@ export default function LandingPage() {
                   Tagihan otomatis masuk ke Folio Kamar
                 </span>
                 <Link
-                  href="/chat?prompt=Saya%20ingin%20memesan%20makanan%20dari%20The%20Verandah%20Restaurant%20ke%20kamar%20saya"
+                  href="/chat?new=1&prompt=Saya%20ingin%20memesan%20makanan%20dari%20The%20Verandah%20Restaurant%20ke%20kamar%20saya"
+                  scroll={false}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#571724] text-white text-xs font-bold hover:bg-[#440F1B] transition shadow-xs"
                 >
                   <span>Pesan Menu ke Kamar</span>
@@ -429,7 +432,8 @@ export default function LandingPage() {
                   Konfirmasi jadwal langsung &amp; Folio Billing
                 </span>
                 <Link
-                  href="/chat?prompt=Saya%20ingin%20reservasi%20jadwal%20Aegora%20Spa%20Royal%20Balinese%20Massage"
+                  href="/chat?new=1&prompt=Saya%20ingin%20reservasi%20jadwal%20Aegora%20Spa%20Royal%20Balinese%20Massage"
+                  scroll={false}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#571724] text-white text-xs font-bold hover:bg-[#440F1B] transition shadow-xs"
                 >
                   <span>Reservasi Jadwal Spa</span>
@@ -465,7 +469,8 @@ export default function LandingPage() {
                   </p>
                 </div>
                 <Link
-                  href="/chat?prompt=Saya%20ingin%20memesan%20cabana%20atau%20minuman%20di%20Infinity%20Pool%20Lounge"
+                  href="/chat?new=1&prompt=Saya%20ingin%20memesan%20cabana%20atau%20minuman%20di%20Infinity%20Pool%20Lounge"
+                  scroll={false}
                   className="block text-center py-2.5 rounded-xl bg-[#571724] text-white text-xs font-bold hover:bg-[#440F1B] transition"
                 >
                   Reservasi Cabana Poolside &rarr;
@@ -497,7 +502,8 @@ export default function LandingPage() {
                   </p>
                 </div>
                 <Link
-                  href="/chat?prompt=Saya%20ingin%20memesan%20Private%20Airport%20Transfer%20dari%20bandara"
+                  href="/chat?new=1&prompt=Saya%20ingin%20memesan%20Private%20Airport%20Transfer%20dari%20bandara"
+                  scroll={false}
                   className="block text-center py-2.5 rounded-xl bg-[#571724] text-white text-xs font-bold hover:bg-[#440F1B] transition"
                 >
                   Jadwalkan Penjemputan Bandara &rarr;
