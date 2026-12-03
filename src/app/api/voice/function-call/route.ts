@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { getSessionUser } from '@/lib/auth';
+import { getBookingsForUser } from '@/lib/bookings';
 
 function randCode(prefix: string) {
   return `${prefix}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
@@ -13,20 +15,34 @@ export async function POST(req: Request) {
     const sessionId = body.session_id ? String(body.session_id) : null;
 
     switch (name) {
-      case 'open_booking_form':
+      case 'open_booking_form': {
+        const user = await getSessionUser();
+        const existing = user ? await getBookingsForUser(user, { excludeCancelled: true }) : [];
+        const message =
+          existing.length > 0
+            ? `Tamu tercatat sudah memiliki reservasi (${existing.map((b) => `${b.roomType} kode ${b.bookingCode}`).join(', ')}). Formulir dengan konfirmasi pemesanan ulang telah dibuka di layar tamu; tanyakan konfirmasi apakah tamu yakin ingin memesan kamar lagi.`
+            : 'Formulir reservasi kamar interaktif telah dibuka di layar tamu.';
         return NextResponse.json({
           status: 'success',
           result: {
             opened: true,
             ui_action: 'open_booking_modal',
+            has_existing_bookings: existing.length > 0,
             room_type: args.room_type || null,
-            message: 'Formulir reservasi kamar interaktif telah dibuka di layar tamu.',
+            message,
           },
         });
+      }
 
       case 'check_booking': {
         const code = String(args.booking_code || '').trim().toUpperCase();
-        const booking = await prisma.guestBooking.findUnique({ where: { bookingCode: code } });
+        const supabase = getSupabaseAdmin();
+        const { data: booking } = await supabase
+          .from('guest_bookings')
+          .select('booking_code, guest_name, room_type, check_in_date, check_out_date, status')
+          .eq('booking_code', code)
+          .maybeSingle();
+
         if (!booking) {
           return NextResponse.json({
             status: 'success',
@@ -37,32 +53,38 @@ export async function POST(req: Request) {
           status: 'success',
           result: {
             found: true,
-            booking_code: booking.bookingCode,
-            guest_name: booking.guestName,
-            room_type: booking.roomType,
-            check_in_date: booking.checkInDate.toLocaleDateString('id-ID'),
-            check_out_date: booking.checkOutDate.toLocaleDateString('id-ID'),
+            booking_code: booking.booking_code,
+            guest_name: booking.guest_name,
+            room_type: booking.room_type,
+            check_in_date: new Date(booking.check_in_date).toLocaleDateString('id-ID'),
+            check_out_date: new Date(booking.check_out_date).toLocaleDateString('id-ID'),
             status: booking.status,
           },
         });
       }
 
       case 'create_housekeeping_ticket': {
-        const ticket = await prisma.housekeepingTicket.create({
-          data: {
-            ticketCode: randCode('HK'),
-            sessionId,
-            roomNumber: String(args.room_number || ''),
+        const supabase = getSupabaseAdmin();
+        const { data: ticket, error } = await supabase
+          .from('housekeeping_tickets')
+          .insert({
+            ticket_code: randCode('HK'),
+            session_id: sessionId,
+            room_number: String(args.room_number || ''),
             items: String(args.items || ''),
             status: 'pending',
-          },
-        });
+            updated_at: new Date().toISOString(),
+          })
+          .select('ticket_code, room_number, items, status')
+          .single();
+
+        if (error || !ticket) throw error || new Error('Insert ticket gagal');
         return NextResponse.json({
           status: 'success',
           result: {
             created: true,
-            ticket_code: ticket.ticketCode,
-            room_number: ticket.roomNumber,
+            ticket_code: ticket.ticket_code,
+            room_number: ticket.room_number,
             items: ticket.items,
             status: ticket.status,
           },
@@ -71,24 +93,30 @@ export async function POST(req: Request) {
 
       case 'create_room_order': {
         const type = args.type === 'spa' ? 'spa' : 'fnb';
-        const order = await prisma.roomOrder.create({
-          data: {
-            orderCode: randCode('ORD'),
-            sessionId,
-            roomNumber: String(args.room_number || ''),
+        const supabase = getSupabaseAdmin();
+        const { data: order, error } = await supabase
+          .from('room_orders')
+          .insert({
+            order_code: randCode('ORD'),
+            session_id: sessionId,
+            room_number: String(args.room_number || ''),
             type,
-            itemsJson: { summary: String(args.items || '') },
-            totalAmount: 0,
-            billedToFolio: true,
+            items_json: { summary: String(args.items || '') },
+            total_amount: 0,
+            billed_to_folio: true,
             status: 'confirmed',
-          },
-        });
+            updated_at: new Date().toISOString(),
+          })
+          .select('order_code, room_number, type, status')
+          .single();
+
+        if (error || !order) throw error || new Error('Insert order gagal');
         return NextResponse.json({
           status: 'success',
           result: {
             created: true,
-            order_code: order.orderCode,
-            room_number: order.roomNumber,
+            order_code: order.order_code,
+            room_number: order.room_number,
             type: order.type,
             items: args.items || '',
             billed_to_folio: true,

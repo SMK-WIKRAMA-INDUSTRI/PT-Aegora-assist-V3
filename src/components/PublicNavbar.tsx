@@ -23,10 +23,29 @@ export default function PublicNavbar() {
       })
       .catch(() => {});
 
-    const hash = window.location.hash.replace('#', '');
-    if (['fitur', 'kamar', 'fasilitas'].includes(hash)) {
-      setActiveSection(hash);
-    }
+    const sectionIds = ['fitur', 'kamar', 'fasilitas'];
+    const handleScroll = () => {
+      const scrollY = window.scrollY + 140;
+      let current = '';
+      for (const id of sectionIds) {
+        const el = document.getElementById(id);
+        if (el && el.offsetTop <= scrollY) {
+          current = id;
+        }
+      }
+      if (!current) {
+        const hash = window.location.hash.replace('#', '');
+        if (sectionIds.includes(hash)) current = hash;
+      }
+      setActiveSection(current);
+    };
+
+    const rafId = requestAnimationFrame(handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', handleScroll);
+    };
   }, []);
 
   const scrollToSection = (e: React.MouseEvent, sectionId: string) => {

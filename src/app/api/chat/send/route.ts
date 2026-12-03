@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { getSupabaseAdmin } from '@/lib/supabase';
 import { getSessionUser } from '@/lib/auth';
 import { generateChatResponse } from '@/lib/netraChat';
+import { getBookingsForUser, serializeBooking } from '@/lib/bookings';
 
 export async function POST(req: Request) {
   try {
@@ -15,48 +16,88 @@ export async function POST(req: Request) {
     }
 
     const user = await getSessionUser();
+    const supabase = getSupabaseAdmin();
+    const nowIso = new Date().toISOString();
 
-    let conversation = await prisma.conversation.findUnique({ where: { sessionId } });
+    const { data: existingConv, error: convFindErr } = await supabase
+      .from('conversations')
+      .select('id, user_id, session_id, title')
+      .eq('session_id', sessionId)
+      .maybeSingle();
+
+    if (convFindErr) throw convFindErr;
+
+    let conversation = existingConv;
+
     if (!conversation) {
-      conversation = await prisma.conversation.create({
-        data: {
-          sessionId,
+      const { data: createdConv, error: convCreateErr } = await supabase
+        .from('conversations')
+        .insert({
+          session_id: sessionId,
           title: message.slice(0, 40),
-          userId: user?.id ?? null,
-        },
-      });
-    } else if (user && !conversation.userId) {
-      conversation = await prisma.conversation.update({
-        where: { id: conversation.id },
-        data: { userId: user.id },
-      });
+          user_id: user?.id ?? null,
+          updated_at: nowIso,
+        })
+        .select('id, user_id, session_id, title')
+        .single();
+      if (convCreateErr || !createdConv) throw convCreateErr || new Error('Gagal membuat percakapan');
+      conversation = createdConv;
+    } else if (user && !conversation.user_id) {
+      const { data: updatedConv } = await supabase
+        .from('conversations')
+        .update({ user_id: user.id, updated_at: nowIso })
+        .eq('id', conversation.id)
+        .select('id, user_id, session_id, title')
+        .single();
+      if (updatedConv) conversation = updatedConv;
     }
 
-    const userMessage = await prisma.message.create({
-      data: {
-        conversationId: conversation.id,
+    const { data: userMessage, error: userMsgErr } = await supabase
+      .from('messages')
+      .insert({
+        conversation_id: conversation.id,
         role: 'user',
         content: message,
-      },
-    });
+        updated_at: nowIso,
+      })
+      .select('id, content, created_at')
+      .single();
 
-    const recentMessages = await prisma.message.findMany({
-      where: { conversationId: conversation.id },
-      orderBy: { id: 'desc' },
-      take: 12,
-    });
-    const history = recentMessages.reverse().map((m) => ({ role: m.role, content: m.content }));
+    if (userMsgErr || !userMessage) throw userMsgErr || new Error('Gagal menyimpan pesan user');
 
-    const aiResult = await generateChatResponse(message, history, locale, sessionId);
+    const { data: recentMessages } = await supabase
+      .from('messages')
+      .select('role, content')
+      .eq('conversation_id', conversation.id)
+      .order('id', { ascending: false })
+      .limit(12);
 
-    const assistantMessage = await prisma.message.create({
-      data: {
-        conversationId: conversation.id,
+    const history = [...(recentMessages || [])].reverse().map((m) => ({ role: m.role, content: m.content }));
+
+    const existingBookings = user
+      ? (await getBookingsForUser(user, { excludeCancelled: true })).map((b) => serializeBooking(b, locale))
+      : [];
+
+    const aiResult = await generateChatResponse(message, history, locale, sessionId, existingBookings);
+
+    const { data: assistantMessage, error: aiMsgErr } = await supabase
+      .from('messages')
+      .insert({
+        conversation_id: conversation.id,
         role: 'assistant',
         content: aiResult.content,
-        facilityData: (aiResult.facility as object) ?? undefined,
-      },
-    });
+        facility_data: aiResult.facility ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .select('id, content, facility_data, created_at')
+      .single();
+
+    if (aiMsgErr || !assistantMessage) throw aiMsgErr || new Error('Gagal menyimpan pesan AI');
+
+    await supabase
+      .from('conversations')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('id', conversation.id);
 
     const formatTime = (d: Date) =>
       d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
@@ -65,21 +106,21 @@ export async function POST(req: Request) {
       status: 'success',
       data: {
         conversation_id: conversation.id,
-        session_id: conversation.sessionId,
+        session_id: conversation.session_id,
         locale,
         user_message: {
           id: userMessage.id,
           role: 'user',
           content: userMessage.content,
-          time: formatTime(userMessage.createdAt),
+          time: formatTime(new Date(userMessage.created_at)),
         },
         assistant_message: {
           id: assistantMessage.id,
           role: 'assistant',
           content: assistantMessage.content,
-          facility: assistantMessage.facilityData,
+          facility: assistantMessage.facility_data,
           special_action: aiResult.special_action,
-          time: formatTime(assistantMessage.createdAt),
+          time: formatTime(new Date(assistantMessage.created_at)),
           source: aiResult.source,
         },
       },

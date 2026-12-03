@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { prisma } from '@/lib/prisma';
+import { getSupabaseAdmin } from '@/lib/supabase';
 import { setSessionCookie } from '@/lib/auth';
 
 export async function POST(req: Request) {
@@ -18,21 +18,33 @@ export async function POST(req: Request) {
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    const supabase = getSupabaseAdmin();
+    const { data: existing, error: findErr } = await supabase
+      .from('users')
+      .select('id')
+      .eq('email', normalizedEmail)
+      .maybeSingle();
+
+    if (findErr) throw findErr;
     if (existing) {
       return NextResponse.json({ error: 'Email sudah terdaftar. Silakan masuk.' }, { status: 422 });
     }
 
     const passwordHash = await bcrypt.hash(String(password), 10);
-    const user = await prisma.user.create({
-      data: {
+    const { data: user, error: insertErr } = await supabase
+      .from('users')
+      .insert({
         name: String(name).trim(),
         phone: String(phone).trim(),
         email: normalizedEmail,
         password: passwordHash,
         role: 'user',
-      },
-    });
+        updated_at: new Date().toISOString(),
+      })
+      .select('id, name, email, role')
+      .single();
+
+    if (insertErr || !user) throw insertErr || new Error('Insert user gagal');
 
     await setSessionCookie({
       userId: user.id,

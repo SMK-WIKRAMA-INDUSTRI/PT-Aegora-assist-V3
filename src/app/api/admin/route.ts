@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { getSupabaseAdmin } from '@/lib/supabase';
 import { getSessionUser, isStaffRole } from '@/lib/auth';
 
 export async function GET() {
@@ -8,13 +8,62 @@ export async function GET() {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const [tickets, orders, bookings, escalations, personaSetting] = await Promise.all([
-    prisma.housekeepingTicket.findMany({ orderBy: { createdAt: 'desc' }, take: 30 }),
-    prisma.roomOrder.findMany({ orderBy: { createdAt: 'desc' }, take: 30 }),
-    prisma.guestBooking.findMany({ orderBy: { createdAt: 'desc' }, take: 30 }),
-    prisma.urgentEscalation.findMany({ orderBy: { createdAt: 'desc' }, take: 30 }),
-    prisma.hotelSetting.findUnique({ where: { key: 'ai_persona' } }),
+  const supabase = getSupabaseAdmin();
+  const [ticketsRes, ordersRes, bookingsRes, escalationsRes, personaRes] = await Promise.all([
+    supabase
+      .from('housekeeping_tickets')
+      .select('id, ticket_code, room_number, items, status, created_at')
+      .order('created_at', { ascending: false })
+      .limit(30),
+    supabase
+      .from('room_orders')
+      .select('id, order_code, room_number, type, status, created_at')
+      .order('created_at', { ascending: false })
+      .limit(30),
+    supabase
+      .from('guest_bookings')
+      .select('id, booking_code, guest_name, room_type, status, created_at')
+      .order('created_at', { ascending: false })
+      .limit(30),
+    supabase
+      .from('urgent_escalations')
+      .select('id, room_number, guest_message, priority, status, created_at')
+      .order('created_at', { ascending: false })
+      .limit(30),
+    supabase.from('hotel_settings').select('value').eq('key', 'ai_persona').maybeSingle(),
   ]);
+
+  const tickets = (ticketsRes.data || []).map((t) => ({
+    id: t.id,
+    ticketCode: t.ticket_code,
+    roomNumber: t.room_number,
+    items: t.items,
+    status: t.status,
+  }));
+
+  const orders = (ordersRes.data || []).map((o) => ({
+    id: o.id,
+    orderCode: o.order_code,
+    roomNumber: o.room_number,
+    type: o.type,
+    status: o.status,
+  }));
+
+  const bookings = (bookingsRes.data || []).map((b) => ({
+    id: b.id,
+    bookingCode: b.booking_code,
+    guestName: b.guest_name,
+    roomType: b.room_type,
+    status: b.status,
+  }));
+
+  const escalations = (escalationsRes.data || []).map((e) => ({
+    id: e.id,
+    roomNumber: e.room_number,
+    guestMessage: e.guest_message,
+    priority: e.priority,
+    status: e.status,
+  }));
 
   return NextResponse.json({
     status: 'success',
@@ -23,7 +72,7 @@ export async function GET() {
       orders,
       bookings,
       escalations,
-      aiPersona: personaSetting?.value || 'jakarta_business',
+      aiPersona: personaRes.data?.value || 'jakarta_business',
     },
   });
 }
@@ -36,23 +85,29 @@ export async function POST(req: Request) {
 
   const body = await req.json();
   const { action, id, status, aiPersona } = body;
+  const supabase = getSupabaseAdmin();
+  const nowIso = new Date().toISOString();
 
   if (action === 'update_persona' && aiPersona) {
-    await prisma.hotelSetting.upsert({
-      where: { key: 'ai_persona' },
-      update: { value: String(aiPersona) },
-      create: { key: 'ai_persona', value: String(aiPersona) },
-    });
+    await supabase
+      .from('hotel_settings')
+      .upsert({ key: 'ai_persona', value: String(aiPersona), updated_at: nowIso }, { onConflict: 'key' });
     return NextResponse.json({ status: 'success' });
   }
 
   if (action === 'update_ticket' && id && status) {
-    await prisma.housekeepingTicket.update({ where: { id: Number(id) }, data: { status: String(status) } });
+    await supabase
+      .from('housekeeping_tickets')
+      .update({ status: String(status), updated_at: nowIso })
+      .eq('id', Number(id));
     return NextResponse.json({ status: 'success' });
   }
 
   if (action === 'update_escalation' && id && status) {
-    await prisma.urgentEscalation.update({ where: { id: Number(id) }, data: { status: String(status) } });
+    await supabase
+      .from('urgent_escalations')
+      .update({ status: String(status), updated_at: nowIso })
+      .eq('id', Number(id));
     return NextResponse.json({ status: 'success' });
   }
 

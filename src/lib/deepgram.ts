@@ -1,4 +1,4 @@
-import { prisma } from './prisma';
+import { getSupabaseAdmin } from './supabase';
 
 export function getBaseDeepgramSettings() {
   return {
@@ -147,15 +147,26 @@ export async function buildHotelVoiceContext(): Promise<string> {
   const lines: string[] = [];
 
   try {
-    const [hotelNameSetting, personaSetting, rooms, knowledge] = await Promise.all([
-      prisma.hotelSetting.findUnique({ where: { key: 'hotel_name' } }),
-      prisma.hotelSetting.findUnique({ where: { key: 'ai_persona' } }),
-      prisma.room.findMany({ where: { isAvailable: true }, orderBy: { pricePerNight: 'asc' } }),
-      prisma.hotelKnowledge.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
+    const supabase = getSupabaseAdmin();
+    const [hotelNameRes, personaRes, roomsRes, knowledgeRes] = await Promise.all([
+      supabase.from('hotel_settings').select('value').eq('key', 'hotel_name').maybeSingle(),
+      supabase.from('hotel_settings').select('value').eq('key', 'ai_persona').maybeSingle(),
+      supabase
+        .from('rooms')
+        .select('name, size_sqm, capacity, bed_type, price_per_night, tax_percent, facilities, description')
+        .eq('is_available', true)
+        .order('price_per_night', { ascending: true }),
+      supabase
+        .from('hotel_knowledge')
+        .select('category, title, content, location, operating_hours, extra_fee')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true }),
     ]);
 
-    const hotelName = hotelNameSetting?.value || 'Aegora Hotel & Hospitality';
-    const persona = personaSetting?.value || 'jakarta_business';
+    const hotelName = hotelNameRes.data?.value || 'Aegora Hotel & Hospitality';
+    const persona = personaRes.data?.value || 'jakarta_business';
+    const rooms = roomsRes.data || [];
+    const knowledge = knowledgeRes.data || [];
 
     const personaHint =
       persona === 'bali_resort'
@@ -170,10 +181,10 @@ export async function buildHotelVoiceContext(): Promise<string> {
     if (rooms.length > 0) {
       lines.push('\n## Daftar Kamar & Tarif Resmi:');
       for (const room of rooms) {
-        const price = 'IDR ' + Number(room.pricePerNight).toLocaleString('id-ID');
+        const price = 'IDR ' + Number(room.price_per_night).toLocaleString('id-ID');
         const facList = Array.isArray(room.facilities) ? room.facilities.join(', ') : '';
         lines.push(
-          `- ${room.name} (${room.sizeSqm} m², maks ${room.capacity} tamu, ${room.bedType}): ${price} per malam (+${room.taxPercent}% pajak & layanan). Fasilitas: ${facList}. ${room.description || ''}`
+          `- ${room.name} (${room.size_sqm} m², maks ${room.capacity} tamu, ${room.bed_type}): ${price} per malam (+${room.tax_percent}% pajak & layanan). Fasilitas: ${facList}. ${room.description || ''}`
         );
       }
     } else {
@@ -191,8 +202,8 @@ export async function buildHotelVoiceContext(): Promise<string> {
       for (const item of knowledge) {
         const meta = [
           item.location ? `Lokasi: ${item.location}` : null,
-          item.operatingHours ? `Jam: ${item.operatingHours}` : null,
-          item.extraFee ? `Biaya: ${item.extraFee}` : null,
+          item.operating_hours ? `Jam: ${item.operating_hours}` : null,
+          item.extra_fee ? `Biaya: ${item.extra_fee}` : null,
         ].filter(Boolean);
         const metaStr = meta.length > 0 ? ` [${meta.join(' | ')}]` : '';
         lines.push(`- [${item.category}] ${item.title}${metaStr}: ${item.content}`);

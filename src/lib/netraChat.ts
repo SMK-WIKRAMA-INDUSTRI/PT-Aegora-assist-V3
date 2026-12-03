@@ -1,4 +1,5 @@
-import { prisma } from './prisma';
+import { getSupabaseAdmin } from './supabase';
+import type { SerializedBooking } from './bookings';
 
 export interface ChatHistoryItem {
   role: string;
@@ -38,15 +39,15 @@ async function detectEmergencySituation(
   }
 
   const room = extractRoomNumber(message);
-  await prisma.urgentEscalation.create({
-    data: {
-      sessionId: sessionId || null,
-      roomNumber: room || 'Tidak disebut',
-      guestMessage: message,
-      sentiment: 'emergency',
-      priority: 'critical',
-      status: 'open',
-    },
+  const supabase = getSupabaseAdmin();
+  await supabase.from('urgent_escalations').insert({
+    session_id: sessionId || null,
+    room_number: room || 'Tidak disebut',
+    guest_message: message,
+    sentiment: 'emergency',
+    priority: 'critical',
+    status: 'open',
+    updated_at: new Date().toISOString(),
   });
 
   const content =
@@ -72,15 +73,15 @@ async function detectUrgentComplaint(
   }
 
   const room = extractRoomNumber(message);
-  await prisma.urgentEscalation.create({
-    data: {
-      sessionId: sessionId || null,
-      roomNumber: room || 'Tidak disebut',
-      guestMessage: message,
-      sentiment: 'angry',
-      priority: 'critical',
-      status: 'open',
-    },
+  const supabase = getSupabaseAdmin();
+  await supabase.from('urgent_escalations').insert({
+    session_id: sessionId || null,
+    room_number: room || 'Tidak disebut',
+    guest_message: message,
+    sentiment: 'angry',
+    priority: 'critical',
+    status: 'open',
+    updated_at: new Date().toISOString(),
   });
 
   const content =
@@ -107,15 +108,15 @@ async function detectHousekeepingRequest(
 
   const room = extractRoomNumber(message) || 'Belum disebut';
   const ticketCode = randomCode('HK');
+  const supabase = getSupabaseAdmin();
 
-  await prisma.housekeepingTicket.create({
-    data: {
-      ticketCode,
-      sessionId: sessionId || null,
-      roomNumber: room,
-      items: message,
-      status: 'pending',
-    },
+  await supabase.from('housekeeping_tickets').insert({
+    ticket_code: ticketCode,
+    session_id: sessionId || null,
+    room_number: room,
+    items: message,
+    status: 'pending',
+    updated_at: new Date().toISOString(),
   });
 
   const content =
@@ -147,18 +148,18 @@ async function detectRoomOrderRequest(
   const type = isSpa ? 'spa' : 'fnb';
   const room = extractRoomNumber(message) || 'Belum disebut';
   const orderCode = randomCode('ORD');
+  const supabase = getSupabaseAdmin();
 
-  await prisma.roomOrder.create({
-    data: {
-      orderCode,
-      sessionId: sessionId || null,
-      roomNumber: room,
-      type,
-      itemsJson: { request_text: message },
-      totalAmount: 0,
-      billedToFolio: true,
-      status: 'confirmed',
-    },
+  await supabase.from('room_orders').insert({
+    order_code: orderCode,
+    session_id: sessionId || null,
+    room_number: room,
+    type,
+    items_json: { request_text: message },
+    total_amount: 0,
+    billed_to_folio: true,
+    status: 'confirmed',
+    updated_at: new Date().toISOString(),
   });
 
   const content =
@@ -174,9 +175,59 @@ async function detectRoomOrderRequest(
   };
 }
 
-function detectBookingIntent(message: string, locale = 'id'): ChatAiResult | null {
-  if (!/(pesan kamar|booking kamar|book a room|reservasi kamar|ingin menginap|mau menginap|book room)/i.test(message)) {
+function detectBookingIntent(
+  message: string,
+  locale = 'id',
+  existingBookings: SerializedBooking[] = [],
+  history: ChatHistoryItem[] = []
+): ChatAiResult | null {
+  const prevAssistant = [...history].reverse().find((h) => h.role === 'assistant');
+  const askedRepeatConfirm = Boolean(
+    prevAssistant &&
+      /(sudah memiliki reservasi kamar|already has the following room reservation)/i.test(prevAssistant.content)
+  );
+
+  if (
+    askedRepeatConfirm &&
+    /(^|\b)(ya|iya|yes|lanjut|lanjutkan|tetap pesan|pesan lagi|betul|ok|oke|confirm|yakin|mau)(\b|$)/i.test(
+      message.trim()
+    )
+  ) {
+    const content =
+      locale === 'en'
+        ? 'Understood! Please complete the Interactive Room Reservation Form below for your additional room reservation.'
+        : 'Baik! Silakan lengkapi Formulir Reservasi Kamar Interaktif di bawah ini untuk pemesanan kamar tambahan Anda.';
+    return {
+      content,
+      facility: null,
+      special_action: { type: 'booking_form' },
+      source: 'booking_intent_confirmed',
+    };
+  }
+
+  if (!/(pesan kamar|booking kamar|book a room|reservasi kamar|ingin menginap|mau menginap|book room|pesan lagi)/i.test(message)) {
     return null;
+  }
+
+  if (existingBookings.length > 0) {
+    const listLines = existingBookings
+      .map(
+        (b) =>
+          `• ${b.roomType} (Kode: ${b.bookingCode} | ${b.checkInFormatted} - ${b.checkOutFormatted} | Status: ${b.statusLabel})`
+      )
+      .join('\n');
+
+    const content =
+      locale === 'en'
+        ? `Your account already has the following room reservation(s):\n${listLines}\n\nWould you like to confirm that you want to book another room?`
+        : `Akun Anda tercatat sudah memiliki reservasi kamar berikut:\n${listLines}\n\nApakah Anda ingin mengonfirmasi untuk memesan kamar lagi?`;
+
+    return {
+      content,
+      facility: null,
+      special_action: { type: 'booking_confirm_repeat', bookings: existingBookings },
+      source: 'booking_repeat_confirm',
+    };
   }
 
   const content =
@@ -195,18 +246,30 @@ function detectBookingIntent(message: string, locale = 'id'): ChatAiResult | nul
 async function buildDatabaseKnowledgeContext(): Promise<string> {
   const lines: string[] = [];
   try {
-    const [rooms, knowledge] = await Promise.all([
-      prisma.room.findMany({ where: { isAvailable: true }, orderBy: { pricePerNight: 'asc' } }),
-      prisma.hotelKnowledge.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
+    const supabase = getSupabaseAdmin();
+    const [roomsRes, knowledgeRes] = await Promise.all([
+      supabase
+        .from('rooms')
+        .select('name, size_sqm, capacity, bed_type, price_per_night, tax_percent, facilities, description')
+        .eq('is_available', true)
+        .order('price_per_night', { ascending: true }),
+      supabase
+        .from('hotel_knowledge')
+        .select('category, title, content')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true }),
     ]);
+
+    const rooms = roomsRes.data || [];
+    const knowledge = knowledgeRes.data || [];
 
     if (rooms.length > 0) {
       lines.push('=== DAFTAR KAMAR RESMI AEGORA HOTEL ===');
       for (const r of rooms) {
-        const price = 'IDR ' + Number(r.pricePerNight).toLocaleString('id-ID');
+        const price = 'IDR ' + Number(r.price_per_night).toLocaleString('id-ID');
         const fac = Array.isArray(r.facilities) ? r.facilities.join(', ') : '';
         lines.push(
-          `- ${r.name} (${r.sizeSqm} m², maks ${r.capacity} tamu, ${r.bedType}): ${price}/malam (+${r.taxPercent}% pajak). Fasilitas: ${fac}. ${r.description || ''}`
+          `- ${r.name} (${r.size_sqm} m², maks ${r.capacity} tamu, ${r.bed_type}): ${price}/malam (+${r.tax_percent}% pajak). Fasilitas: ${fac}. ${r.description || ''}`
         );
       }
     }
@@ -227,7 +290,8 @@ async function callNetraApi(
   message: string,
   history: ChatHistoryItem[],
   locale: string,
-  docContext: string | null
+  docContext: string | null,
+  existingBookings: SerializedBooking[] = []
 ): Promise<string | null> {
   const apiKey = (process.env.NETRA_API_KEY || '').trim();
   if (!apiKey || apiKey === 'YOUR_NETRA_API_KEY_HERE') {
@@ -239,10 +303,13 @@ async function callNetraApi(
   const temperature = Number(process.env.NETRA_TEMPERATURE || 0.7);
   const maxTokens = Number(process.env.NETRA_MAX_TOKENS || 1500);
 
-  const hotelNameSetting = await prisma.hotelSetting.findUnique({ where: { key: 'hotel_name' } }).catch(() => null);
-  const personaSetting = await prisma.hotelSetting.findUnique({ where: { key: 'ai_persona' } }).catch(() => null);
-  const hotelName = hotelNameSetting?.value || 'Aegora Hotel & Hospitality';
-  const persona = personaSetting?.value || 'jakarta_business';
+  const supabase = getSupabaseAdmin();
+  const [hotelNameRes, personaRes] = await Promise.all([
+    supabase.from('hotel_settings').select('value').eq('key', 'hotel_name').maybeSingle(),
+    supabase.from('hotel_settings').select('value').eq('key', 'ai_persona').maybeSingle(),
+  ]);
+  const hotelName = hotelNameRes.data?.value || 'Aegora Hotel & Hospitality';
+  const persona = personaRes.data?.value || 'jakarta_business';
 
   const dbKnowledge = await buildDatabaseKnowledgeContext();
   const isFollowUp = history.length > 0;
@@ -251,6 +318,13 @@ async function callNetraApi(
     locale === 'en'
       ? `You are 'Aegora Assist', the 5-star virtual front-office concierge of ${hotelName}. Persona: ${persona}. ${isFollowUp ? 'Do NOT repeat formal introductions.' : 'Greet warmly and help directly.'} Mirror the guest's language. Do NOT use markdown formatting such as **, *, #, or backticks; write clean, natural plain text. Ground answers strictly in official hotel data:\n${dbKnowledge}`
       : `Anda adalah 'Aegora Assist', AI Concierge Front Office resmi ${hotelName}. Gaya bahasa: ${persona}. ${isFollowUp ? 'JANGAN mengulang salam perkenalan lagi, langsung jawab inti pertanyaan.' : 'Sapa hangat lalu bantu tamu.'} Balas dalam bahasa yang sama dengan tamu. JANGAN gunakan simbol markdown seperti **, *, #, atau backtick; tulis dengan kalimat biasa yang rapi dan natural. Jawab berdasarkan data resmi hotel:\n${dbKnowledge}`;
+
+  if (existingBookings.length > 0) {
+    const bList = existingBookings
+      .map((b) => `- ${b.roomType} (Kode: ${b.bookingCode}, ${b.checkInFormatted} s/d ${b.checkOutFormatted}, Status: ${b.statusLabel})`)
+      .join('\n');
+    systemContent += `\n\nRiwayat Reservasi Kamar Tamu Saat Ini:\n${bList}\nJika tamu berniat memesan kamar lagi, sebutkan kamar yang sudah dipesan dan konfirmasi terlebih dahulu apakah tamu yakin ingin memesan kamar tambahan.`;
+  }
 
   if (docContext) {
     systemContent += `\n\nKonteks Dokumen PDF Tamu:\n${docContext.slice(0, 3000)}`;
@@ -333,7 +407,8 @@ export async function generateChatResponse(
   message: string,
   history: ChatHistoryItem[] = [],
   locale = 'id',
-  sessionId?: string | null
+  sessionId?: string | null,
+  existingBookings: SerializedBooking[] = []
 ): Promise<ChatAiResult> {
   const emergency = await detectEmergencySituation(message, sessionId, locale);
   if (emergency) return emergency;
@@ -347,21 +422,25 @@ export async function generateChatResponse(
   const order = await detectRoomOrderRequest(message, sessionId, locale);
   if (order) return order;
 
-  const booking = detectBookingIntent(message, locale);
+  const booking = detectBookingIntent(message, locale, existingBookings, history);
   if (booking) return booking;
 
   let docContext: string | null = null;
   if (sessionId) {
-    const docs = await prisma.chatDocument
-      .findMany({ where: { sessionId }, orderBy: { createdAt: 'desc' }, take: 3 })
-      .catch(() => []);
-    if (docs.length > 0) {
-      docContext = docs.map((d) => `[${d.fileName}]: ${d.extractedText || ''}`).join('\n');
+    const supabase = getSupabaseAdmin();
+    const { data: docs } = await supabase
+      .from('chat_documents')
+      .select('file_name, extracted_text')
+      .eq('session_id', sessionId)
+      .order('created_at', { ascending: false })
+      .limit(3);
+    if (docs && docs.length > 0) {
+      docContext = docs.map((d) => `[${d.file_name}]: ${d.extracted_text || ''}`).join('\n');
     }
   }
 
   try {
-    const aiReply = await callNetraApi(message, history, locale, docContext);
+    const aiReply = await callNetraApi(message, history, locale, docContext, existingBookings);
     if (aiReply) {
       return {
         content: aiReply,

@@ -17,6 +17,7 @@ model User {
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
   conversations Conversation[]
+  bookings      GuestBooking[]
 
   @@map("users")
 }
@@ -126,6 +127,7 @@ model RoomOrder {
 
 model GuestBooking {
   id              Int      @id @default(autoincrement())
+  userId          Int?     @map("user_id")
   bookingCode     String   @unique @map("booking_code")
   sessionId       String?  @map("session_id")
   guestName       String   @map("guest_name")
@@ -139,6 +141,7 @@ model GuestBooking {
   status          String   @default("pending_hotel_contact")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@map("guest_bookings")
 }

@@ -1,6 +1,6 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
-import { prisma } from './prisma';
+import { getSupabaseAdmin } from './supabase';
 
 const COOKIE_NAME = 'aegora_session';
 
@@ -67,18 +67,22 @@ export async function getSessionUser() {
   if (!payload) return null;
 
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        phone: true,
-        createdAt: true,
-      },
-    });
-    return user;
+    const supabase = getSupabaseAdmin();
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('id, name, email, role, phone, created_at')
+      .eq('id', payload.userId)
+      .maybeSingle();
+
+    if (error || !user) return null;
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      phone: user.phone,
+      createdAt: new Date(user.created_at),
+    };
   } catch {
     return null;
   }

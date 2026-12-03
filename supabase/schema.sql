@@ -1,0 +1,146 @@
+-- Aegora Assist PostgreSQL Schema for Supabase
+-- Run this in Supabase SQL Editor for a fresh project.
+
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'user',
+  phone TEXT,
+  password TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  session_id TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL DEFAULT 'Percakapan Baru',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id SERIAL PRIMARY KEY,
+  conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'user',
+  content TEXT NOT NULL,
+  facility_data JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hotel_settings (
+  id SERIAL PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,
+  value TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rooms (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  category TEXT NOT NULL DEFAULT 'deluxe',
+  price_per_night NUMERIC(12, 2) NOT NULL,
+  tax_percent INTEGER NOT NULL DEFAULT 21,
+  capacity INTEGER NOT NULL DEFAULT 2,
+  size_sqm INTEGER NOT NULL DEFAULT 36,
+  bed_type TEXT NOT NULL DEFAULT '1 King Bed',
+  total_units INTEGER NOT NULL DEFAULT 5,
+  is_available BOOLEAN NOT NULL DEFAULT TRUE,
+  facilities JSONB,
+  description TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hotel_knowledge (
+  id SERIAL PRIMARY KEY,
+  category TEXT NOT NULL DEFAULT 'facility',
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  content_en TEXT,
+  location TEXT,
+  operating_hours TEXT,
+  extra_fee TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS housekeeping_tickets (
+  id SERIAL PRIMARY KEY,
+  ticket_code TEXT NOT NULL UNIQUE,
+  session_id TEXT,
+  room_number TEXT,
+  items TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS room_orders (
+  id SERIAL PRIMARY KEY,
+  order_code TEXT NOT NULL UNIQUE,
+  session_id TEXT,
+  room_number TEXT,
+  type TEXT NOT NULL,
+  items_json JSONB NOT NULL,
+  total_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  billed_to_folio BOOLEAN NOT NULL DEFAULT TRUE,
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS guest_bookings (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  booking_code TEXT NOT NULL UNIQUE,
+  session_id TEXT,
+  guest_name TEXT NOT NULL,
+  guest_phone TEXT NOT NULL,
+  guest_email TEXT,
+  room_type TEXT NOT NULL,
+  check_in_date DATE NOT NULL,
+  check_out_date DATE NOT NULL,
+  guest_count INTEGER NOT NULL DEFAULT 2,
+  special_requests TEXT,
+  status TEXT NOT NULL DEFAULT 'pending_hotel_contact',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS urgent_escalations (
+  id SERIAL PRIMARY KEY,
+  session_id TEXT,
+  room_number TEXT,
+  guest_message TEXT NOT NULL,
+  sentiment TEXT NOT NULL DEFAULT 'angry',
+  priority TEXT NOT NULL DEFAULT 'high',
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS chat_documents (
+  id SERIAL PRIMARY KEY,
+  session_id TEXT,
+  file_name TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  extracted_text TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Ensure Supabase API roles have access to schema tables & sequences
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;

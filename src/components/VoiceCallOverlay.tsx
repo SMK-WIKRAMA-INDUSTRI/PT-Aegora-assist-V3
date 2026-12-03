@@ -89,7 +89,11 @@ export default function VoiceCallOverlay({
   }, [onFallbackSendMessage]);
 
   useEffect(() => {
+    let cancelled = false;
+    let fallbackStarted = false;
     activeRef.current = true;
+    const isActive = () => !cancelled && activeRef.current;
+
     const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') handleEndCall();
@@ -121,7 +125,7 @@ export default function VoiceCallOverlay({
       }
       const ctx = playbackCtxRef.current;
       const totalSamples = pcmQueuedSamplesRef.current;
-      if (!activeRef.current || !ctx || totalSamples === 0) return;
+      if (!isActive() || !ctx || totalSamples === 0) return;
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
       const chunks = pcmQueueRef.current;
@@ -161,7 +165,7 @@ export default function VoiceCallOverlay({
         if (
           activeSourcesRef.current.length === 0 &&
           pcmQueuedSamplesRef.current === 0 &&
-          activeRef.current &&
+          isActive() &&
           usingDeepgramRef.current &&
           !isMutedRef.current
         ) {
@@ -172,7 +176,7 @@ export default function VoiceCallOverlay({
     };
 
     const playPcmChunk = (buffer: ArrayBuffer, sampleRate: number) => {
-      if (!activeRef.current || !playbackCtxRef.current) return;
+      if (!isActive() || !playbackCtxRef.current) return;
       const sampleCount = Math.floor(buffer.byteLength / 2);
       if (sampleCount === 0) return;
 
@@ -190,6 +194,8 @@ export default function VoiceCallOverlay({
     };
 
     const startWebSpeechFallback = () => {
+      if (fallbackStarted || !isActive()) return;
+      fallbackStarted = true;
       usingDeepgramRef.current = false;
       setBadge('HD Voice');
       const SR = (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
@@ -202,7 +208,7 @@ export default function VoiceCallOverlay({
       }
 
       const listenOnce = () => {
-        if (!activeRef.current || isMutedRef.current) return;
+        if (!isActive() || isMutedRef.current) return;
         setOrbState('listening');
         setStatusText(isEn ? 'Listening...' : 'Mendengarkan...');
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -222,7 +228,7 @@ export default function VoiceCallOverlay({
         };
 
         rec.onend = async () => {
-          if (!activeRef.current) return;
+          if (!isActive()) return;
           const trimmed = finalText.trim();
           if (!trimmed) {
             setTimeout(listenOnce, 400);
@@ -233,17 +239,17 @@ export default function VoiceCallOverlay({
           setStatusText(isEn ? 'Aegora Assist is thinking...' : 'Aegora Assist sedang berpikir...');
           const reply = await fallbackSendRef.current(trimmed);
           setTranscript(reply);
-          if ('speechSynthesis' in window && activeRef.current) {
+          if ('speechSynthesis' in window && isActive()) {
             setOrbState('speaking');
             setStatusText(isEn ? 'Speaking...' : 'Berbicara...');
             window.speechSynthesis.cancel();
             const u = new SpeechSynthesisUtterance(reply.replace(/[*_`#]/g, ''));
             u.lang = isEn ? 'en-US' : 'id-ID';
             u.onend = () => {
-              if (activeRef.current && !isMutedRef.current) listenOnce();
+              if (isActive() && !isMutedRef.current) listenOnce();
             };
             window.speechSynthesis.speak(u);
-          } else if (activeRef.current) {
+          } else if (isActive()) {
             listenOnce();
           }
         };
@@ -267,7 +273,7 @@ export default function VoiceCallOverlay({
         const json = await res.json();
         const cfg = json?.data;
 
-        if (!activeRef.current) return;
+        if (!isActive()) return;
         if (!cfg?.enabled || !cfg?.token) {
           startWebSpeechFallback();
           return;
@@ -276,8 +282,11 @@ export default function VoiceCallOverlay({
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
+        if (!isActive()) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         mediaStreamRef.current = stream;
-        if (!activeRef.current) return;
 
         const inputRate = cfg.settings?.audio?.input?.sample_rate || 48000;
         const outputRate = cfg.settings?.audio?.output?.sample_rate || 24000;
@@ -290,11 +299,12 @@ export default function VoiceCallOverlay({
         let applied = false;
 
         ws.onopen = () => {
-          if (activeRef.current) ws.send(JSON.stringify(cfg.settings));
+          if (isActive()) ws.send(JSON.stringify(cfg.settings));
+          else ws.close();
         };
 
         ws.onmessage = async (ev) => {
-          if (!activeRef.current) return;
+          if (!isActive()) return;
           if (ev.data instanceof ArrayBuffer) {
             setOrbState('speaking');
             setStatusText(isEn ? 'Speaking...' : 'Berbicara...');
@@ -327,7 +337,7 @@ export default function VoiceCallOverlay({
                 sourceRef.current = src;
                 processorRef.current = proc;
                 proc.onaudioprocess = (e) => {
-                  if (!activeRef.current || isMutedRef.current || ws.readyState !== WebSocket.OPEN) return;
+                  if (!isActive() || isMutedRef.current || ws.readyState !== WebSocket.OPEN) return;
                   const down = downsampleBuffer(e.inputBuffer.getChannelData(0), cCtx.sampleRate, inputRate);
                   ws.send(float32ToInt16(down).buffer);
                 };
@@ -414,20 +424,21 @@ export default function VoiceCallOverlay({
         };
 
         ws.onerror = () => {
-          if (!applied && activeRef.current) startWebSpeechFallback();
+          if (!applied && isActive()) startWebSpeechFallback();
         };
 
         ws.onclose = () => {
-          if (!applied && activeRef.current) startWebSpeechFallback();
+          if (!applied && isActive()) startWebSpeechFallback();
         };
       } catch {
-        if (activeRef.current) startWebSpeechFallback();
+        if (isActive()) startWebSpeechFallback();
       }
     };
 
     start();
 
     return () => {
+      cancelled = true;
       activeRef.current = false;
       clearInterval(timer);
       document.removeEventListener('keydown', onKey);

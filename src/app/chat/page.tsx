@@ -4,9 +4,12 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  AlertTriangle,
   Bell,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   FileUp,
   Home,
   KeyRound,
@@ -21,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import VoiceCallOverlay from '@/components/VoiceCallOverlay';
+import type { SerializedBooking } from '@/lib/bookings';
 
 interface ChatMessage {
   id: string | number;
@@ -28,6 +32,46 @@ interface ChatMessage {
   content: string;
   time: string;
   special_action?: { type?: string } | null;
+}
+
+function extractReferenceCode(content: string): string | null {
+  const match = content.match(/\b(AEG-BKG-[A-Z0-9]+|HK-[A-Z0-9]+|ORD-[A-Z0-9]+)\b/);
+  return match ? match[1] : null;
+}
+
+function getFollowUpSuggestions(lastContent: string, lang: 'id' | 'en'): { label: string; prompt: string }[] {
+  const lower = lastContent.toLowerCase();
+  if (/(booking|reservasi|aeg-bkg)/.test(lower)) {
+    return lang === 'en'
+      ? [
+          { label: 'Schedule Airport Transfer', prompt: 'I want to schedule a Private Airport Transfer' },
+          { label: 'Check Breakfast Hours', prompt: 'What are the breakfast hours at The Verandah?' },
+        ]
+      : [
+          { label: 'Jadwalkan Airport Transfer', prompt: 'Saya ingin menjadwalkan Private Airport Transfer dari bandara' },
+          { label: 'Jam Sarapan The Verandah', prompt: 'Jam berapa sarapan di The Verandah Restaurant?' },
+        ];
+  }
+  if (/(housekeeping|hk-|handuk|towel)/.test(lower)) {
+    return lang === 'en'
+      ? [
+          { label: 'Order Food to Room', prompt: 'I want to order food from The Verandah to my room' },
+          { label: 'Hotel Wi-Fi Password', prompt: 'What is the hotel Wi-Fi network and password?' },
+        ]
+      : [
+          { label: 'Pesan Makanan ke Kamar', prompt: 'Saya ingin memesan makanan dari The Verandah ke kamar' },
+          { label: 'Password Wi-Fi Hotel', prompt: 'Berapa nama jaringan dan password Wi-Fi hotel?' },
+        ];
+  }
+  return lang === 'en'
+    ? [
+        { label: 'Book a Room', prompt: 'I want to book a hotel room now' },
+        { label: 'Pool & Spa Hours', prompt: 'What are the operating hours for Infinity Pool and Spa?' },
+      ]
+    : [
+        { label: 'Pesan Kamar Hotel', prompt: 'Saya ingin pesan kamar hotel sekarang' },
+        { label: 'Jam Infinity Pool & Spa', prompt: 'Jam berapa operasional Infinity Pool dan Aegora Spa?' },
+      ];
 }
 
 function renderMessageContent(content: string) {
@@ -104,6 +148,10 @@ function ChatWorkspace() {
   const [bkgGuests, setBkgGuests] = useState(2);
   const [bkgRequests, setBkgRequests] = useState('');
   const [bkgSubmitting, setBkgSubmitting] = useState(false);
+  const [existingBookings, setExistingBookings] = useState<SerializedBooking[]>([]);
+  const [repeatBookingConfirmed, setRepeatBookingConfirmed] = useState(false);
+  const [bookingError, setBookingError] = useState('');
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -118,7 +166,18 @@ function ChatWorkspace() {
           return;
         }
         setUser(d.user);
+        setBkgName((prev) => prev || d.user?.name || '');
+        setBkgPhone((prev) => prev || d.user?.phone || '');
+        setBkgEmail((prev) => prev || d.user?.email || '');
         setAuthChecked(true);
+        fetch('/api/chat/booking')
+          .then((r) => r.json())
+          .then((bData) => {
+            if (Array.isArray(bData?.bookings)) {
+              setExistingBookings(bData.bookings);
+            }
+          })
+          .catch(() => {});
       })
       .catch(() => router.push('/login'));
   }, [router]);
@@ -193,7 +252,15 @@ function ChatWorkspace() {
             },
           ]);
           if (assistant.special_action?.type === 'booking_form') {
+            setRepeatBookingConfirmed(assistant.source === 'booking_intent_confirmed');
+            setBookingError('');
             setBookingModalOpen(true);
+          }
+          if (
+            assistant.special_action?.type === 'booking_confirm_repeat' &&
+            Array.isArray(assistant.special_action?.bookings)
+          ) {
+            setExistingBookings(assistant.special_action.bookings);
           }
           return assistant.content;
         }
@@ -293,6 +360,12 @@ function ChatWorkspace() {
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setBookingError('');
+    if (existingBookings.length > 0 && !repeatBookingConfirmed) {
+      setBookingError('Mohon centang konfirmasi pemesanan kamar lagi terlebih dahulu.');
+      return;
+    }
+
     setBkgSubmitting(true);
     try {
       const res = await fetch('/api/chat/booking', {
@@ -308,12 +381,30 @@ function ChatWorkspace() {
           check_out_date: bkgCheckout,
           guest_count: bkgGuests,
           special_requests: bkgRequests,
+          confirm_repeat: repeatBookingConfirmed,
         }),
       });
       const data = await res.json();
+      if (res.status === 409 && data?.needs_confirmation) {
+        if (Array.isArray(data.existing_bookings)) {
+          setExistingBookings(data.existing_bookings);
+        }
+        setRepeatBookingConfirmed(false);
+        setBookingError(data.error || 'Mohon konfirmasi pemesanan kamar lagi terlebih dahulu.');
+        return;
+      }
+      if (!res.ok) {
+        setBookingError(data?.error || 'Gagal mengirim reservasi.');
+        return;
+      }
       if (data?.status === 'success') {
         setBookingModalOpen(false);
+        setRepeatBookingConfirmed(false);
+        setBookingError('');
         const d = data.data;
+        if (d?.booking) {
+          setExistingBookings((prev) => [d.booking, ...prev]);
+        }
         const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
         setMessages((prev) => [
           ...prev,
@@ -329,6 +420,23 @@ function ChatWorkspace() {
       setBkgSubmitting(false);
     }
   };
+
+  const handleCopyCode = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedCode(code);
+    setTimeout(() => {
+      setCopiedCode((prev) => (prev === code ? null : prev));
+    }, 2000);
+  };
+
+  const stayNights = (() => {
+    if (!bkgCheckin || !bkgCheckout) return 1;
+    const diff = new Date(bkgCheckout).getTime() - new Date(bkgCheckin).getTime();
+    const days = Math.round(diff / (1000 * 60 * 60 * 24));
+    return days > 0 ? days : 1;
+  })();
+  const nightlyRate = bkgRoomType.toLowerCase().includes('suite') ? 2450000 : 1250000;
+  const estimatedStayTotal = Math.round(stayNights * nightlyRate * 1.21);
 
   const handleNewChat = () => {
     const newSid = `aegora_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
@@ -480,9 +588,13 @@ function ChatWorkspace() {
 
         {/* Messages */}
         <div className="space-y-4">
-          {messages.map((m) =>
-            m.role === 'user' ? (
-              <div key={m.id} className="flex justify-end">
+          {messages.map((m, idx) => {
+            const refCode = m.role === 'assistant' ? extractReferenceCode(m.content) : null;
+            const isLastAssistant = m.role === 'assistant' && idx === messages.length - 1;
+            const followUps = isLastAssistant && !isSending ? getFollowUpSuggestions(m.content, lang) : [];
+
+            return m.role === 'user' ? (
+              <div key={m.id} className="flex justify-end aegora-fade-in-up">
                 <div className="max-w-xl min-w-0 flex flex-col items-end">
                   <div className="bg-[#F8F2E4] border border-[#E7DDC5] rounded-2xl rounded-tr-xs px-4 sm:px-5 py-3.5 shadow-2xs text-stone-800 text-xs sm:text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                     {m.content}
@@ -491,30 +603,91 @@ function ChatWorkspace() {
                 </div>
               </div>
             ) : (
-              <div key={m.id} className="flex items-start gap-3 min-w-0">
+              <div key={m.id} className="flex items-start gap-3 min-w-0 aegora-fade-in-up">
                 <div className="w-8 h-8 rounded-xl overflow-hidden border border-[#571724]/20 shrink-0 bg-[#350711]">
                   <img src="/images/aegora-logo.jpg" alt="Aegora" className="w-full h-full object-cover" />
                 </div>
-                <div className="max-w-2xl min-w-0 flex-1 space-y-1">
+                <div className="max-w-2xl min-w-0 flex-1 space-y-1.5">
                   <div className="bg-[#FBF8F1] border border-[#E9DFCE] rounded-2xl rounded-tl-sm px-4 sm:px-5 py-3.5 shadow-xs text-stone-700 text-xs sm:text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
                     {renderMessageContent(m.content)}
+                    {refCode && (
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCode(refCode)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EFE5D3] hover:bg-[#E4D5BB] border border-[#DFCFA8] text-[#571724] text-[11px] font-mono font-bold transition"
+                        >
+                          {copiedCode === refCode ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-700" />
+                              <span>Tersalin: {refCode}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              <span>Salin Kode: {refCode}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
                     {m.special_action?.type === 'booking_form' && (
                       <div className="mt-3">
                         <button
                           type="button"
-                          onClick={() => setBookingModalOpen(true)}
+                          onClick={() => {
+                            setBookingError('');
+                            setBookingModalOpen(true);
+                          }}
                           className="px-4 py-2 rounded-xl bg-[#571724] text-white text-xs font-bold hover:bg-[#440F1B] transition"
                         >
                           Buka Formulir Reservasi Kamar
                         </button>
                       </div>
                     )}
+                    {m.special_action?.type === 'booking_confirm_repeat' && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRepeatBookingConfirmed(true);
+                            setBookingError('');
+                            setBookingModalOpen(true);
+                          }}
+                          className="px-4 py-2 rounded-xl bg-[#571724] text-white text-xs font-bold hover:bg-[#440F1B] transition"
+                        >
+                          {lang === 'en' ? 'Yes, Book Another Room' : 'Ya, Pesan Kamar Lagi'}
+                        </button>
+                        <Link
+                          href="/profile"
+                          className="px-4 py-2 rounded-xl bg-[#EFE5D3] border border-[#DFCFA8] text-[#571724] text-xs font-bold hover:bg-[#E5D7BF] transition"
+                        >
+                          {lang === 'en' ? 'View My Bookings in Profile' : 'Lihat Kamar di Profil'}
+                        </Link>
+                      </div>
+                    )}
                   </div>
-                  <span className="text-[10px] text-stone-400">{m.time}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] text-stone-400">{m.time}</span>
+                    {followUps.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {followUps.map((f) => (
+                          <button
+                            key={f.label}
+                            type="button"
+                            onClick={() => sendMessageText(f.prompt)}
+                            className="px-2.5 py-1 rounded-full bg-[#F5EAD4] border border-[#DFCFA8] hover:border-[#571724] text-[11px] font-semibold text-[#571724] transition"
+                          >
+                            + {f.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            )
-          )}
+            );
+          })}
 
           {isSending && (
             <div className="flex items-center gap-2 text-xs text-stone-500 pl-11">
@@ -640,6 +813,47 @@ function ChatWorkspace() {
             </div>
 
             <form onSubmit={handleBookingSubmit} className="space-y-3 text-xs">
+              {existingBookings.length > 0 && (
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 space-y-2 text-amber-950">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="space-y-1 min-w-0">
+                      <p className="font-bold text-xs">Akun Anda sudah memiliki reservasi kamar berikut:</p>
+                      <ul className="space-y-1 text-[11px] text-amber-900">
+                        {existingBookings.slice(0, 3).map((b) => (
+                          <li key={b.id}>
+                            • <span className="font-semibold">{b.roomType}</span> ({b.bookingCode}) — {b.checkInFormatted} s/d {b.checkOutFormatted}
+                          </li>
+                        ))}
+                        {existingBookings.length > 3 && (
+                          <li className="italic">+{existingBookings.length - 3} reservasi lainnya di halaman Profil</li>
+                        )}
+                      </ul>
+                    </div>
+                  </div>
+                  <label className="flex items-start gap-2 pt-1.5 border-t border-amber-200/80 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={repeatBookingConfirmed}
+                      onChange={(e) => {
+                        setRepeatBookingConfirmed(e.target.checked);
+                        if (e.target.checked) setBookingError('');
+                      }}
+                      className="mt-0.5 accent-[#571724]"
+                    />
+                    <span className="text-[11px] font-semibold text-[#571724]">
+                      Konfirmasi: Saya ingin memesan kamar lagi (reservasi baru tambahan).
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              {bookingError && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-red-800 font-medium">
+                  {bookingError}
+                </div>
+              )}
+
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Nama Lengkap Tamu</label>
                 <input
@@ -727,10 +941,21 @@ function ChatWorkspace() {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5EFE2] border border-[#DFCFA8]"
                 />
               </div>
+              <div className="rounded-2xl bg-[#FAF5E8] border border-[#DFCFA8] p-3 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold text-stone-600">
+                    Estimasi {stayNights} Malam • {bkgRoomType}
+                  </p>
+                  <p className="text-[10px] text-stone-500">Termasuk 21% pajak &amp; layanan hotel</p>
+                </div>
+                <span className="font-serif text-sm font-bold text-[#571724]">
+                  IDR {estimatedStayTotal.toLocaleString('id-ID')}
+                </span>
+              </div>
               <button
                 type="submit"
-                disabled={bkgSubmitting}
-                className="w-full py-3 rounded-xl bg-[#571724] text-white font-bold hover:bg-[#440F1B] transition"
+                disabled={bkgSubmitting || (existingBookings.length > 0 && !repeatBookingConfirmed)}
+                className="w-full py-3 rounded-xl bg-[#571724] text-white font-bold hover:bg-[#440F1B] transition disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {bkgSubmitting ? 'Mengirim Reservasi...' : 'Kirim Reservasi ke Pihak Hotel'}
               </button>

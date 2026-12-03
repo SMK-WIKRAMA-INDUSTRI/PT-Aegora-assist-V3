@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { prisma } from '@/lib/prisma';
+import { getSupabaseAdmin } from '@/lib/supabase';
 import { isStaffRole, setSessionCookie } from '@/lib/auth';
 
 export async function POST(req: Request) {
@@ -10,7 +10,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Email dan password wajib diisi.' }, { status: 422 });
     }
 
-    const user = await prisma.user.findUnique({ where: { email: String(email).trim().toLowerCase() } });
+    const supabase = getSupabaseAdmin();
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('id, name, email, role, password')
+      .eq('email', String(email).trim().toLowerCase())
+      .maybeSingle();
+
+    if (error) throw error;
     if (!user || !(await bcrypt.compare(String(password), user.password))) {
       return NextResponse.json(
         { error: 'Kombinasi email dan password yang Anda masukkan tidak sesuai.' },

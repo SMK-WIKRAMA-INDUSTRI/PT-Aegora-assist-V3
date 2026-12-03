@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { prisma } from '@/lib/prisma';
+import { getSupabaseAdmin } from '@/lib/supabase';
 import { getSessionUser, setSessionCookie } from '@/lib/auth';
+import { getBookingsForUser, serializeBooking } from '@/lib/bookings';
 
 export async function GET() {
   const user = await getSessionUser();
@@ -9,17 +10,34 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const conversations = await prisma.conversation.findMany({
-    where: { userId: user.id },
-    orderBy: { updatedAt: 'desc' },
-    take: 25,
-    include: {
-      _count: { select: { messages: true } },
-      messages: { orderBy: { createdAt: 'desc' }, take: 1 },
-    },
+  const supabase = getSupabaseAdmin();
+  const [convRes, rawBookings] = await Promise.all([
+    supabase
+      .from('conversations')
+      .select('id, session_id, title, created_at, updated_at, messages(content, created_at)')
+      .eq('user_id', user.id)
+      .order('updated_at', { ascending: false })
+      .limit(25),
+    getBookingsForUser(user),
+  ]);
+
+  const conversations = (convRes.data || []).map((c) => {
+    const msgs = Array.isArray(c.messages) ? [...c.messages] : [];
+    msgs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    return {
+      id: c.id,
+      sessionId: c.session_id,
+      title: c.title,
+      createdAt: c.created_at,
+      updatedAt: c.updated_at,
+      _count: { messages: msgs.length },
+      messages: msgs.length > 0 ? [{ content: msgs[0].content }] : [],
+    };
   });
 
-  return NextResponse.json({ status: 'success', user, conversations });
+  const bookings = rawBookings.map((b) => serializeBooking(b));
+
+  return NextResponse.json({ status: 'success', user, conversations, bookings });
 }
 
 async function handleUpdate(req: Request) {
@@ -39,17 +57,23 @@ async function handleUpdate(req: Request) {
     return NextResponse.json({ error: 'Nama dan email wajib diisi.' }, { status: 422 });
   }
 
-  const duplicate = await prisma.user.findFirst({
-    where: { email, NOT: { id: user.id } },
-  });
+  const supabase = getSupabaseAdmin();
+  const { data: duplicate } = await supabase
+    .from('users')
+    .select('id')
+    .eq('email', email)
+    .neq('id', user.id)
+    .maybeSingle();
+
   if (duplicate) {
     return NextResponse.json({ error: 'Email tersebut sudah digunakan akun lain.' }, { status: 422 });
   }
 
-  const updateData: { name: string; phone: string | null; email: string; password?: string } = {
+  const updateData: { name: string; phone: string | null; email: string; password?: string; updated_at: string } = {
     name,
     phone,
     email,
+    updated_at: new Date().toISOString(),
   };
 
   if (password.length > 0) {
@@ -62,11 +86,25 @@ async function handleUpdate(req: Request) {
     updateData.password = await bcrypt.hash(password, 10);
   }
 
-  const updated = await prisma.user.update({
-    where: { id: user.id },
-    data: updateData,
-    select: { id: true, name: true, email: true, role: true, phone: true, createdAt: true },
-  });
+  const { data: updatedRow, error: updateErr } = await supabase
+    .from('users')
+    .update(updateData)
+    .eq('id', user.id)
+    .select('id, name, email, role, phone, created_at')
+    .single();
+
+  if (updateErr || !updatedRow) {
+    return NextResponse.json({ error: 'Gagal memperbarui profil.' }, { status: 500 });
+  }
+
+  const updated = {
+    id: updatedRow.id,
+    name: updatedRow.name,
+    email: updatedRow.email,
+    role: updatedRow.role,
+    phone: updatedRow.phone,
+    createdAt: updatedRow.created_at,
+  };
 
   await setSessionCookie({
     userId: updated.id,

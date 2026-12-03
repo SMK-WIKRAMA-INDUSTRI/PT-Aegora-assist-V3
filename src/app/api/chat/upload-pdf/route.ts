@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { getSupabaseAdmin } from '@/lib/supabase';
 import { generateChatResponse } from '@/lib/netraChat';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -35,23 +35,29 @@ export async function POST(req: Request) {
       extractedText = `Dokumen PDF ${file.name} berhasil diunggah.`;
     }
 
-    await prisma.chatDocument.create({
-      data: {
-        sessionId,
-        fileName: file.name,
-        filePath: `/uploads/${safeName}`,
-        extractedText: extractedText.slice(0, 5000),
-      },
+    const supabase = getSupabaseAdmin();
+    const nowIso = new Date().toISOString();
+
+    await supabase.from('chat_documents').insert({
+      session_id: sessionId,
+      file_name: file.name,
+      file_path: `/uploads/${safeName}`,
+      extracted_text: extractedText.slice(0, 5000),
+      updated_at: nowIso,
     });
 
-    const conversation = await prisma.conversation.findUnique({ where: { sessionId } });
+    const { data: conversation } = await supabase
+      .from('conversations')
+      .select('id')
+      .eq('session_id', sessionId)
+      .maybeSingle();
+
     if (conversation) {
-      await prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          role: 'user',
-          content: `[Mengunggah Dokumen PDF: ${file.name}]`,
-        },
+      await supabase.from('messages').insert({
+        conversation_id: conversation.id,
+        role: 'user',
+        content: `[Mengunggah Dokumen PDF: ${file.name}]`,
+        updated_at: nowIso,
       });
     }
 
@@ -59,12 +65,11 @@ export async function POST(req: Request) {
     const aiResult = await generateChatResponse(prompt, [], locale, sessionId);
 
     if (conversation) {
-      await prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          role: 'assistant',
-          content: aiResult.content,
-        },
+      await supabase.from('messages').insert({
+        conversation_id: conversation.id,
+        role: 'assistant',
+        content: aiResult.content,
+        updated_at: new Date().toISOString(),
       });
     }
 
