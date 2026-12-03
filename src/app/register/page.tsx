@@ -3,9 +3,12 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { AlertCircle, ArrowRight } from 'lucide-react';
+import { useLanguage } from '@/components/LanguageContext';
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { lang, isEn, setLang } = useLanguage();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -33,93 +36,151 @@ export default function RegisterPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Pendaftaran gagal.');
+        setError(data.error || (isEn ? 'Registration failed.' : 'Pendaftaran gagal.'));
         return;
       }
       router.push(data.redirectTo || '/chat');
       router.refresh();
     } catch {
-      setError('Terjadi kendala jaringan.');
+      setError(isEn ? 'Network error.' : 'Terjadi kendala jaringan.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[#FAF5E8]">
-      <div className="w-full max-w-md bg-[#FBF8F1] border border-[#E5DAC4] rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
-        <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl overflow-hidden mx-auto bg-[#350711] border border-[#571724]/20 shadow-md">
-            <img src="/images/aegora-logo.jpg" alt="Aegora Logo" className="w-full h-full object-cover" />
+    <div id="main-content" className="min-h-screen flex items-center justify-center p-4 md:p-8 bg-sand-textured">
+      <div className="w-full max-w-md bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-lg)] p-6 sm:p-8 shadow-[var(--shadow-float)] space-y-6 aegora-fade-in-up">
+        <div className="flex justify-end">
+          <div className="flex items-center bg-[var(--canvas)] border border-[var(--border)] p-0.5 rounded-full text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setLang('id')}
+              className={`px-3 py-1 rounded-full transition ${
+                lang === 'id' ? 'bg-[var(--ink)] text-[var(--text-inverse)]' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              ID
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`px-3 py-1 rounded-full transition ${
+                lang === 'en' ? 'bg-[var(--ink)] text-[var(--text-inverse)]' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              EN
+            </button>
           </div>
-          <h2 className="font-serif text-2xl font-bold text-[#3B121C]">Daftar Akun Tamu</h2>
-          <p className="text-xs text-stone-500">
-            Nikmati kemudahan layanan concierge, pemesanan kamar, &amp; riwayat percakapan
+        </div>
+
+        <div className="text-center space-y-2">
+          <Link
+            href="/"
+            className="w-24 h-16 rounded-[var(--r-sm)] bg-[#2A040B] border border-[var(--border)] overflow-hidden mx-auto flex items-center justify-center shadow-xs"
+            aria-label={isEn ? 'Back to home' : 'Kembali ke beranda'}
+          >
+            <img src="/images/aegora-logo.jpg" alt="Aegora Logo" className="w-full h-full object-contain" />
+          </Link>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
+            {isEn ? 'JOIN AEGORA JOURNEYS' : 'GABUNG BERSAMA AEGORA'}
+          </p>
+          <h1 className="font-serif text-[38px] leading-[1.05] font-medium text-[var(--text)]">
+            {isEn ? (
+              <>
+                Create Guest <span className="italic text-[var(--bronze)]">Account</span>
+              </>
+            ) : (
+              <>
+                Daftar Akun <span className="italic text-[var(--bronze)]">Tamu</span>
+              </>
+            )}
+          </h1>
+          <p className="text-sm text-[var(--text-muted)]">
+            {isEn
+              ? 'Enjoy seamless AI Concierge service, room bookings, and journey history.'
+              : 'Nikmati kemudahan layanan AI Concierge, pemesanan kamar, & riwayat perjalanan Anda.'}
           </p>
         </div>
 
         {error && (
-          <div className="bg-red-50 border border-red-200 text-red-800 text-xs rounded-xl p-3">
-            {error}
+          <div className="rounded-[var(--r-sm)] bg-[var(--danger)]/10 border border-[var(--danger)]/30 text-[var(--danger)] text-sm p-3.5 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+            <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block font-bold text-[#3B121C] mb-1">Nama Lengkap Tamu</label>
+            <label htmlFor="reg-name" className="block text-sm font-semibold text-[var(--text)] mb-1.5">
+              {isEn ? 'Full Name' : 'Nama Lengkap Tamu'}
+            </label>
             <input
+              id="reg-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: Hendra Wijaya"
+              placeholder={isEn ? 'e.g. Hendra Wijaya' : 'Contoh: Hendra Wijaya'}
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-[#F7F2E4] border border-[#DFCFA8] text-xs sm:text-sm text-stone-800 focus:outline-none focus:border-[#571724]"
+              className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-[#3B121C] mb-1">Nomor WhatsApp / HP</label>
+            <label htmlFor="reg-phone" className="block text-sm font-semibold text-[var(--text)] mb-1.5">
+              {isEn ? 'WhatsApp / Phone Number' : 'Nomor WhatsApp / HP'}
+            </label>
             <input
+              id="reg-phone"
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="Contoh: 081234567890"
+              placeholder="081234567890"
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-[#F7F2E4] border border-[#DFCFA8] text-xs sm:text-sm text-stone-800 focus:outline-none focus:border-[#571724]"
+              className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-[#3B121C] mb-1">Alamat Email</label>
+            <label htmlFor="reg-email" className="block text-sm font-semibold text-[var(--text)] mb-1.5">
+              {isEn ? 'Email Address' : 'Alamat Email'}
+            </label>
             <input
+              id="reg-email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nama@email.com"
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-[#F7F2E4] border border-[#DFCFA8] text-xs sm:text-sm text-stone-800 focus:outline-none focus:border-[#571724]"
+              className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-[#3B121C] mb-1">Kata Sandi (Min. 6 Karakter)</label>
+            <label htmlFor="reg-password" className="block text-sm font-semibold text-[var(--text)] mb-1.5">
+              {isEn ? 'Password (Min. 6 Characters)' : 'Kata Sandi (Min. 6 Karakter)'}
+            </label>
             <input
+              id="reg-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-[#F7F2E4] border border-[#DFCFA8] text-xs sm:text-sm text-stone-800 focus:outline-none focus:border-[#571724]"
+              className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-[#3B121C] mb-1">Konfirmasi Kata Sandi</label>
+            <label htmlFor="reg-password-confirm" className="block text-sm font-semibold text-[var(--text)] mb-1.5">
+              {isEn ? 'Confirm Password' : 'Konfirmasi Kata Sandi'}
+            </label>
             <input
+              id="reg-password-confirm"
               type="password"
               value={passwordConfirmation}
               onChange={(e) => setPasswordConfirmation(e.target.value)}
               required
-              className="w-full px-4 py-2.5 rounded-xl bg-[#F7F2E4] border border-[#DFCFA8] text-xs sm:text-sm text-stone-800 focus:outline-none focus:border-[#571724]"
+              className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
             />
           </div>
 
@@ -127,17 +188,26 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-xl bg-[#571724] text-white font-bold text-xs sm:text-sm hover:bg-[#440F1B] active:scale-[0.98] transition shadow-md disabled:opacity-60"
+              className="w-full h-12 px-6 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] font-semibold text-sm inline-flex items-center justify-center gap-2 transition shadow-[var(--shadow-soft)] disabled:opacity-45"
             >
-              {loading ? 'Mendaftarkan...' : 'Daftar & Mulai Chat Concierge →'}
+              <span>
+                {loading
+                  ? isEn
+                    ? 'Creating account...'
+                    : 'Mendaftarkan...'
+                  : isEn
+                    ? 'Register & Start Concierge Chat'
+                    : 'Daftar & Mulai Chat Concierge'}
+              </span>
+              <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
             </button>
           </div>
         </form>
 
-        <div className="text-center text-xs text-stone-600 pt-2 border-t border-[#EBE1CF]">
-          Sudah memiliki akun?{' '}
-          <Link href="/login" className="font-bold text-[#571724] hover:underline">
-            Masuk di Sini
+        <div className="text-center text-sm text-[var(--text-muted)] pt-3 border-t border-[var(--border)]">
+          {isEn ? 'Already have an account?' : 'Sudah memiliki akun?'}{' '}
+          <Link href="/login" className="font-semibold text-[var(--sea)] hover:underline">
+            {isEn ? 'Sign In Here' : 'Masuk di Sini'}
           </Link>
         </div>
       </div>

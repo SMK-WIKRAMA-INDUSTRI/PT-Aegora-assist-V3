@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, PhoneOff } from 'lucide-react';
+import { Calendar, Mic, MicOff, PhoneOff, Sparkles } from 'lucide-react';
 
 interface VoiceCallOverlayProps {
   lang: 'id' | 'en';
@@ -61,6 +61,7 @@ export default function VoiceCallOverlay({
   const activeRef = useRef(true);
   const openBookingModalRef = useRef(onOpenBookingModal);
   const fallbackSendRef = useRef(onFallbackSendMessage);
+  const onCloseRef = useRef(onClose);
   const wsRef = useRef<WebSocket | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
@@ -89,6 +90,10 @@ export default function VoiceCallOverlay({
   }, [onFallbackSendMessage]);
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
     let cancelled = false;
     let fallbackStarted = false;
     activeRef.current = true;
@@ -96,7 +101,10 @@ export default function VoiceCallOverlay({
 
     const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleEndCall();
+      if (e.key === 'Escape') {
+        activeRef.current = false;
+        onCloseRef.current();
+      }
     };
     document.addEventListener('keydown', onKey);
 
@@ -463,60 +471,116 @@ export default function VoiceCallOverlay({
   const ss = String(seconds % 60).padStart(2, '0');
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-[#FAF5E8] text-[#33221C] flex flex-col items-center justify-between py-10 px-6">
-      <div className="w-full max-w-lg flex items-center justify-between border-b border-[#DFCFA8] pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl overflow-hidden bg-[#571724]">
-            <img src="/images/aegora-logo.jpg" alt="Aegora" className="w-full h-full object-cover" />
+    <div className="fixed inset-0 z-[9999] bg-sand-textured/95 backdrop-blur-md text-[var(--text)] flex items-center justify-center p-4 sm:p-6 aegora-fade-in-up">
+      <div className="w-full max-w-xl bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-lg)] shadow-[var(--shadow-float)] overflow-hidden flex flex-col">
+        {/* Top Studio Bar */}
+        <div className="px-6 py-4 bg-[var(--canvas)] border-b border-[var(--border)] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="h-10 w-14 rounded-[var(--r-sm)] bg-[#2A040B] border border-[var(--border)] overflow-hidden flex items-center justify-center shrink-0">
+              <img src="/images/aegora-logo.jpg" alt="Aegora Logo" className="w-full h-full object-contain" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="font-serif font-semibold text-lg text-[var(--text)] truncate">
+                Aegora <span className="italic text-[var(--bronze)]">Voice</span> Concierge
+              </h3>
+              <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                <span className="font-mono font-semibold text-[var(--text)]">{mm}:{ss}</span>
+                <span>·</span>
+                <span>{isEn ? 'Live Audio Session' : 'Sesi Suara Langsung'}</span>
+              </div>
+            </div>
           </div>
-          <div>
-            <h3 className="font-serif font-bold text-sm text-[#3B121C]">Aegora Assist Voice Call</h3>
-            <p className="text-[11px] text-stone-500">{mm}:{ss}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#EFE5D3] text-[#571724] border border-[#DFCFA8]">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>{badge}</span>
-        </div>
-      </div>
 
-      <div className="flex flex-col items-center justify-center space-y-6 my-auto text-center max-w-md w-full px-4">
-        <div className={`aegora-voice-orb ${orbState}`}>
-          <div className="flex items-center justify-center h-8">
-            <div className="aegora-voice-wave-bar" />
-            <div className="aegora-voice-wave-bar" />
-            <div className="aegora-voice-wave-bar" />
-            <div className="aegora-voice-wave-bar" />
-            <div className="aegora-voice-wave-bar" />
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] shrink-0">
+            <span className="w-2 h-2 rounded-full bg-[var(--success)] animate-pulse" />
+            <span>{badge}</span>
           </div>
         </div>
 
-        <div className="space-y-2">
-          <p className="text-sm font-bold text-[#571724] tracking-wide">{statusText}</p>
-          <p className="text-xs text-stone-600 italic min-h-[3rem] px-3">{transcript}</p>
+        {/* Center Voice Orb & Live Transcript Stage */}
+        <div className="px-6 py-10 flex flex-col items-center justify-center text-center space-y-6">
+          <div className="relative flex items-center justify-center">
+            <div
+              aria-hidden="true"
+              className={`absolute w-48 h-48 rounded-full border transition-all duration-300 ${
+                orbState === 'speaking'
+                  ? 'border-[var(--bronze)]/45 scale-105'
+                  : orbState === 'thinking'
+                    ? 'border-[var(--bronze-light)]/50 animate-pulse'
+                    : 'border-[var(--border)]'
+              }`}
+            />
+            <div
+              aria-hidden="true"
+              className={`absolute w-56 h-56 rounded-full border transition-all duration-500 ${
+                orbState === 'speaking' ? 'border-[var(--bronze)]/20 scale-105' : 'border-[var(--border)]/40'
+              }`}
+            />
+            <div className={`aegora-voice-orb relative z-10 ${orbState}`}>
+              <div className="flex items-center justify-center h-8">
+                <div className="aegora-voice-wave-bar" />
+                <div className="aegora-voice-wave-bar" />
+                <div className="aegora-voice-wave-bar" />
+                <div className="aegora-voice-wave-bar" />
+                <div className="aegora-voice-wave-bar" />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3 w-full">
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[var(--canvas)] border border-[var(--border)] text-xs font-semibold uppercase tracking-[0.18em] text-[var(--bronze)]">
+              <Sparkles className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>{statusText}</span>
+            </div>
+
+            <div className="bg-[var(--canvas)] border border-[var(--border)] rounded-[var(--r-md)] p-4 min-h-[84px] flex items-center justify-center">
+              <p className="font-serif italic text-lg text-[var(--text)] leading-snug">
+                {transcript ||
+                  (isEn
+                    ? 'Say hello or ask about rooms, dining, or housekeeping...'
+                    : 'Ucapkan salam atau tanyakan reservasi kamar, dining, maupun housekeeping...')}
+              </p>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <div className="w-full max-w-sm flex items-center justify-center gap-6 pt-4 border-t border-[#DFCFA8]">
-        <button
-          type="button"
-          onClick={() => setIsMuted((m) => !m)}
-          className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl transition active:scale-95 text-xs font-semibold ${
-            isMuted ? 'bg-stone-300 text-stone-800' : 'bg-[#EFE5D3] hover:bg-[#E5D7BF] text-stone-700'
-          }`}
-        >
-          {isMuted ? <MicOff className="w-5 h-5 text-[#571724]" /> : <Mic className="w-5 h-5 text-[#571724]" />}
-          <span>{isMuted ? (isEn ? 'Unmute' : 'Aktifkan Suara') : isEn ? 'Mute' : 'Bisukan'}</span>
-        </button>
+        {/* Bottom Control Dock */}
+        <div className="px-6 py-4 bg-[var(--canvas)] border-t border-[var(--border)] flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsMuted((m) => !m)}
+            className={`flex items-center gap-2 h-12 px-5 rounded-full border transition text-sm font-semibold ${
+              isMuted
+                ? 'bg-[var(--sand)] border-[var(--border-strong)] text-[var(--text)]'
+                : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)]'
+            }`}
+          >
+            {isMuted ? (
+              <MicOff className="w-4 h-4 text-[var(--danger)]" strokeWidth={1.5} />
+            ) : (
+              <Mic className="w-4 h-4 text-[var(--bronze)]" strokeWidth={1.5} />
+            )}
+            <span>{isMuted ? (isEn ? 'Unmute' : 'Aktifkan') : isEn ? 'Mute' : 'Bisukan'}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={handleEndCall}
-          className="flex flex-col items-center gap-1.5 p-3 px-6 rounded-2xl bg-[#571724] hover:bg-[#46111C] text-white transition active:scale-95 text-xs font-semibold shadow-md"
-        >
-          <PhoneOff className="w-5 h-5" />
-          <span>{isEn ? 'End Call' : 'Akhiri Panggilan'}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => openBookingModalRef.current()}
+            className="flex items-center gap-2 h-12 px-5 rounded-full bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)] transition text-sm font-semibold"
+          >
+            <Calendar className="w-4 h-4 text-[var(--bronze)]" strokeWidth={1.5} />
+            <span>{isEn ? 'Booking Form' : 'Form Booking'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleEndCall}
+            className="flex items-center gap-2 h-12 px-6 rounded-full bg-[var(--danger)] hover:opacity-90 text-[var(--text-inverse)] transition text-sm font-semibold shadow-[var(--shadow-soft)]"
+          >
+            <PhoneOff className="w-4 h-4" strokeWidth={1.5} />
+            <span>{isEn ? 'End Call' : 'Akhiri'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

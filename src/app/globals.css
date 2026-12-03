@@ -1,19 +1,83 @@
 @import "tailwindcss";
 
+:root {
+  --canvas: #F6EFE4;
+  --surface: #FFFBF4;
+  --sand: #E4D5C1;
+  --ink: #2F2C25;
+  --ink-hover: #453F34;
+  --text: #26231D;
+  --text-muted: #625B4F;
+  --text-inverse: #FFF9F0;
+  --bronze: #7E5C34;
+  --bronze-light: #D6B88C;
+  --sea: #2F5E73;
+  --border: #E2D6C4;
+  --border-strong: #8C806C;
+  --success: #4F6B3A;
+  --danger: #9B3D2E;
+
+  --font-display: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+  --font-body: var(--font-dm-sans), "DM Sans", system-ui, sans-serif;
+
+  --r-sm: 12px;
+  --r-md: 20px;
+  --r-lg: 28px;
+  --r-pill: 999px;
+
+  --shadow-soft: 0 8px 24px rgba(74, 54, 30, 0.10);
+  --shadow-float: 0 18px 48px rgba(74, 54, 30, 0.18);
+  --glass: rgba(255, 251, 244, 0.82);
+}
+
 @theme inline {
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-playfair), ui-serif, Georgia, serif;
+  --font-sans: var(--font-dm-sans), "DM Sans", system-ui, sans-serif;
+  --font-serif: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+  --breakpoint-xl: 1200px;
+}
+
+/* Subtle warm coastal stone grain for sand backdrops */
+.bg-sand-textured {
+  background-color: var(--sand);
+  background-image: radial-gradient(rgba(126, 92, 52, 0.08) 1px, transparent 0),
+    radial-gradient(rgba(47, 44, 37, 0.04) 1px, transparent 0);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+.glass-panel {
+  background: var(--surface);
+  background: var(--glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+}
+
+/* Required high-contrast focus ring across light and photo surfaces */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--surface);
+}
+
+/* Interactive card hover */
+.aegora-card-hover {
+  transition: transform 180ms ease-out, box-shadow 180ms ease-out;
+}
+.aegora-card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-float);
 }
 
 @keyframes aegoraMicPulse {
-  0% { box-shadow: 0 0 0 0 rgba(87, 23, 36, 0.7); }
-  70% { box-shadow: 0 0 0 10px rgba(87, 23, 36, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(87, 23, 36, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(47, 44, 37, 0.55); }
+  70% { box-shadow: 0 0 0 10px rgba(47, 44, 37, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(47, 44, 37, 0); }
 }
 
 .aegora-mic-recording {
-  background-color: #571724 !important;
-  color: #FAF5E8 !important;
+  background-color: var(--ink) !important;
+  color: var(--text-inverse) !important;
   animation: aegoraMicPulse 1.4s infinite;
 }
 
@@ -31,8 +95,8 @@
   width: 140px;
   height: 140px;
   border-radius: 9999px;
-  background: radial-gradient(circle, #571724 0%, #3B121C 100%);
-  box-shadow: 0 10px 30px rgba(87, 23, 36, 0.25);
+  background: radial-gradient(circle, var(--ink-hover) 0%, var(--ink) 100%);
+  box-shadow: 0 14px 36px rgba(47, 44, 37, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -44,7 +108,7 @@
 
 .aegora-voice-orb.speaking {
   animation: aegoraOrbFloat 1.1s ease-in-out infinite;
-  box-shadow: 0 0 0 14px rgba(87, 23, 36, 0.14), 0 10px 30px rgba(87, 23, 36, 0.35);
+  box-shadow: 0 0 0 14px rgba(126, 92, 52, 0.18), 0 14px 36px rgba(47, 44, 37, 0.35);
 }
 
 .aegora-voice-wave-bar {
@@ -52,7 +116,7 @@
   height: 8px;
   margin: 0 3px;
   border-radius: 9999px;
-  background-color: #DFCFA8;
+  background-color: var(--bronze-light);
   animation: aegoraSoundWave 0.9s ease-in-out infinite;
 }
 
@@ -73,5 +137,14 @@
 }
 
 .aegora-fade-in-up {
-  animation: aegoraFadeInUp 0.28s ease-out both;
+  animation: aegoraFadeInUp 320ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

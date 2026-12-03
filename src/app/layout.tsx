@@ -1,30 +1,41 @@
 import type { Metadata } from 'next';
-import { Playfair_Display, Plus_Jakarta_Sans } from 'next/font/google';
+import { Cormorant_Garamond, DM_Sans } from 'next/font/google';
 import './globals.css';
+import { WishlistProvider } from '@/components/WishlistContext';
+import { LanguageProvider } from '@/components/LanguageContext';
 
-const playfair = Playfair_Display({
+const cormorant = Cormorant_Garamond({
   subsets: ['latin'],
-  weight: ['500', '600', '700'],
+  weight: ['500', '600'],
   style: ['normal', 'italic'],
-  variable: '--font-playfair',
+  variable: '--font-cormorant',
 });
 
-const jakarta = Plus_Jakarta_Sans({
+const dmSans = DM_Sans({
   subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700'],
-  variable: '--font-jakarta',
+  weight: ['400', '500', '600'],
+  variable: '--font-dm-sans',
 });
 
 export const metadata: Metadata = {
-  title: 'Aegora Assist — Luxury AI Hospitality',
-  description: 'AI Hotel Concierge & Smart Hospitality Platform PT Aegora',
+  title: 'Aegora — Coastal Luxury Journeys & AI Concierge',
+  description:
+    'Curated coastal journeys, luxury suites, and 24/7 personal AI concierge by Aegora Hospitality.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" className={`${playfair.variable} ${jakarta.variable} scroll-smooth antialiased`}>
-      <body className="bg-[#FAF5E8] text-[#33221C] font-sans min-h-screen flex flex-col selection:bg-[#571724] selection:text-white">
-        {children}
+    <html lang="id" className={`${cormorant.variable} ${dmSans.variable} scroll-smooth antialiased`}>
+      <body className="bg-[var(--canvas)] text-[var(--text)] font-sans min-h-screen flex flex-col selection:bg-[var(--ink)] selection:text-[var(--text-inverse)]">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-5 focus:py-3 focus:rounded-full focus:bg-[var(--ink)] focus:text-[var(--text-inverse)] focus:text-sm focus:font-semibold"
+        >
+          Lewati ke konten utama
+        </a>
+        <LanguageProvider>
+          <WishlistProvider>{children}</WishlistProvider>
+        </LanguageProvider>
       </body>
     </html>
   );
