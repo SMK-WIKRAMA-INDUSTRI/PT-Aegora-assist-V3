@@ -32,17 +32,30 @@ interface ChatMessage {
 
 function renderMessageContent(content: string) {
   const renderInline = (text: string, keyPrefix: string) =>
-    text.split(/(\*\*[^*]+?\*\*)/g).map((part, index) =>
-      part.startsWith('**') && part.endsWith('**') ? (
-        <strong key={`${keyPrefix}-${index}`} className="font-bold text-stone-800">
-          {part.slice(2, -2)}
-        </strong>
-      ) : (
-        <span key={`${keyPrefix}-${index}`}>{part}</span>
-      )
-    );
+    text.split(/(\*\*[^*]+?\*\*|`[^`]+?`)/g).map((part, index) => {
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        return (
+          <strong key={`${keyPrefix}-${index}`} className="font-semibold text-stone-800">
+            {part.slice(2, -2).replace(/`/g, '')}
+          </strong>
+        );
+      }
+      if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        return (
+          <code
+            key={`${keyPrefix}-${index}`}
+            className="px-1.5 py-0.5 rounded bg-[#EFE5D3] text-[#571724] font-mono text-[0.85em]"
+          >
+            {part.slice(1, -1)}
+          </code>
+        );
+      }
+      const cleaned = part.replace(/\*\*/g, '').replace(/`/g, '');
+      return <span key={`${keyPrefix}-${index}`}>{cleaned}</span>;
+    });
 
-  return content.split(/\r?\n/).map((line, index) => {
+  return content.split(/\r?\n/).map((rawLine, index) => {
+    const line = rawLine.replace(/^#{1,6}\s+/, '');
     const bullet = line.match(/^\s*[-*•]\s+(.+)$/);
     if (bullet) {
       return (

@@ -51,8 +51,8 @@ async function detectEmergencySituation(
 
   const content =
     locale === 'en'
-      ? `**URGENT SAFETY ALERT:** Our Duty Manager and Security/Medical team have been alerted immediately${room ? ` for **Room ${room}**` : ''}. Please dial **ext. 0** from your room phone or call **+62 812-3456-7890** right away.`
-      : `**PERINGATAN DARURAT:** Tim Duty Manager, Keamanan, dan Medis kami telah menerima peringatan prioritas tinggi${room ? ` untuk **Kamar ${room}**` : ''}. Mohon segera tekan **angka 0** pada telepon kamar atau hubungi **+62 812-3456-7890**.`;
+      ? `URGENT SAFETY ALERT: Our Duty Manager and Security/Medical team have been alerted immediately${room ? ` for Room ${room}` : ''}. Please dial ext. 0 from your room phone or call +62 812-3456-7890 right away.`
+      : `PERINGATAN DARURAT: Tim Duty Manager, Keamanan, dan Medis kami telah menerima peringatan prioritas tinggi${room ? ` untuk Kamar ${room}` : ''}. Mohon segera tekan angka 0 pada telepon kamar atau hubungi +62 812-3456-7890.`;
 
   return {
     content,
@@ -85,8 +85,8 @@ async function detectUrgentComplaint(
 
   const content =
     locale === 'en'
-      ? `I sincerely apologize for the inconvenience you are experiencing${room ? ` in **Room ${room}**` : ''}. I have immediately escalated this to our **Duty Manager & Engineering Team** for priority handling. A staff member will reach out or visit shortly.`
-      : `Kami mohon maaf sebesar-besarnya atas ketidaknyamanan yang Anda alami${room ? ` di **Kamar ${room}**` : ''}. Keluhan Anda telah langsung kami eskalasikan ke **Duty Manager & Tim Engineering** sebagai prioritas utama. Staf kami akan segera menghubungi dan menanganinya.`;
+      ? `I sincerely apologize for the inconvenience you are experiencing${room ? ` in Room ${room}` : ''}. I have immediately escalated this to our Duty Manager & Engineering Team for priority handling. A staff member will reach out or visit shortly.`
+      : `Kami mohon maaf sebesar-besarnya atas ketidaknyamanan yang Anda alami${room ? ` di Kamar ${room}` : ''}. Keluhan Anda telah langsung kami eskalasikan ke Duty Manager & Tim Engineering sebagai prioritas utama. Staf kami akan segera menghubungi dan menanganinya.`;
 
   return {
     content,
@@ -120,8 +120,8 @@ async function detectHousekeepingRequest(
 
   const content =
     locale === 'en'
-      ? `**Housekeeping Ticket Created (\`${ticketCode}\`)**\n\nYour request for **${room === 'Belum disebut' ? 'your room' : `Room ${room}`}** has been forwarded to our Housekeeping team. Estimated delivery: **10–15 minutes**.`
-      : `**Tiket Housekeeping Berhasil Dibuat (\`${ticketCode}\`)**\n\nPermintaan Anda untuk **${room === 'Belum disebut' ? 'kamar Anda' : `Kamar ${room}`}** telah diteruskan ke tim Housekeeping. Petugas kami akan mengantarkannya dalam estimasi **10–15 menit**.`;
+      ? `Housekeeping Ticket Created (${ticketCode})\n\nYour request for ${room === 'Belum disebut' ? 'your room' : `Room ${room}`} has been forwarded to our Housekeeping team. Estimated delivery: 10–15 minutes.`
+      : `Tiket Housekeeping Berhasil Dibuat (${ticketCode})\n\nPermintaan Anda untuk ${room === 'Belum disebut' ? 'kamar Anda' : `Kamar ${room}`} telah diteruskan ke tim Housekeeping. Petugas kami akan mengantarkannya dalam estimasi 10–15 menit.`;
 
   return {
     content,
@@ -163,8 +163,8 @@ async function detectRoomOrderRequest(
 
   const content =
     locale === 'en'
-      ? `**${isSpa ? 'Spa Reservation' : 'F&B Order'} Confirmed (\`${orderCode}\`)**\n\nYour ${isSpa ? 'spa session' : 'dining order'} for **${room === 'Belum disebut' ? 'your room' : `Room ${room}`}** has been logged and billed directly to your **Room Folio**.`
-      : `**${isSpa ? 'Reservasi Aegora Spa' : 'Pesanan F&B The Verandah'} Dikonfirmasi (\`${orderCode}\`)**\n\nPesanan Anda untuk **${room === 'Belum disebut' ? 'kamar Anda' : `Kamar ${room}`}** telah diproses dan tagihannya otomatis dicatat ke **Folio Kamar** Anda.`;
+      ? `${isSpa ? 'Spa Reservation' : 'F&B Order'} Confirmed (${orderCode})\n\nYour ${isSpa ? 'spa session' : 'dining order'} for ${room === 'Belum disebut' ? 'your room' : `Room ${room}`} has been logged and billed directly to your Room Folio.`
+      : `${isSpa ? 'Reservasi Aegora Spa' : 'Pesanan F&B The Verandah'} Dikonfirmasi (${orderCode})\n\nPesanan Anda untuk ${room === 'Belum disebut' ? 'kamar Anda' : `Kamar ${room}`} telah diproses dan tagihannya otomatis dicatat ke Folio Kamar Anda.`;
 
   return {
     content,
@@ -181,8 +181,8 @@ function detectBookingIntent(message: string, locale = 'id'): ChatAiResult | nul
 
   const content =
     locale === 'en'
-      ? 'With pleasure! Please complete our **Interactive Room Reservation Form** below so our team can confirm your stay immediately.'
-      : 'Dengan senang hati! Silakan lengkapi **Formulir Reservasi Kamar Interaktif** di bawah ini agar tim kami dapat segera memproses pemesanan kamar Anda.';
+      ? 'With pleasure! Please complete our Interactive Room Reservation Form below so our team can confirm your stay immediately.'
+      : 'Dengan senang hati! Silakan lengkapi Formulir Reservasi Kamar Interaktif di bawah ini agar tim kami dapat segera memproses pemesanan kamar Anda.';
 
   return {
     content,
@@ -249,8 +249,8 @@ async function callNetraApi(
 
   let systemContent =
     locale === 'en'
-      ? `You are 'Aegora Assist', the 5-star virtual front-office concierge of ${hotelName}. Persona: ${persona}. ${isFollowUp ? 'Do NOT repeat formal introductions.' : 'Greet warmly and help directly.'} Mirror the guest's language. Ground answers strictly in official hotel data:\n${dbKnowledge}`
-      : `Anda adalah 'Aegora Assist', AI Concierge Front Office resmi ${hotelName}. Gaya bahasa: ${persona}. ${isFollowUp ? 'JANGAN mengulang salam perkenalan lagi, langsung jawab inti pertanyaan.' : 'Sapa hangat lalu bantu tamu.'} Balas dalam bahasa yang sama dengan tamu. Jawab berdasarkan data resmi hotel:\n${dbKnowledge}`;
+      ? `You are 'Aegora Assist', the 5-star virtual front-office concierge of ${hotelName}. Persona: ${persona}. ${isFollowUp ? 'Do NOT repeat formal introductions.' : 'Greet warmly and help directly.'} Mirror the guest's language. Do NOT use markdown formatting such as **, *, #, or backticks; write clean, natural plain text. Ground answers strictly in official hotel data:\n${dbKnowledge}`
+      : `Anda adalah 'Aegora Assist', AI Concierge Front Office resmi ${hotelName}. Gaya bahasa: ${persona}. ${isFollowUp ? 'JANGAN mengulang salam perkenalan lagi, langsung jawab inti pertanyaan.' : 'Sapa hangat lalu bantu tamu.'} Balas dalam bahasa yang sama dengan tamu. JANGAN gunakan simbol markdown seperti **, *, #, atau backtick; tulis dengan kalimat biasa yang rapi dan natural. Jawab berdasarkan data resmi hotel:\n${dbKnowledge}`;
 
   if (docContext) {
     systemContent += `\n\nKonteks Dokumen PDF Tamu:\n${docContext.slice(0, 3000)}`;

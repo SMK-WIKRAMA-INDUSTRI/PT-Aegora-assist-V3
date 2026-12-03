@@ -59,6 +59,8 @@ export default function VoiceCallOverlay({
 
   const isMutedRef = useRef(false);
   const activeRef = useRef(true);
+  const openBookingModalRef = useRef(onOpenBookingModal);
+  const fallbackSendRef = useRef(onFallbackSendMessage);
   const wsRef = useRef<WebSocket | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
@@ -67,6 +69,10 @@ export default function VoiceCallOverlay({
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const nextPlayTimeRef = useRef(0);
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
+  const pcmQueueRef = useRef<Int16Array[]>([]);
+  const pcmQueuedSamplesRef = useRef(0);
+  const pcmFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pcmSampleRateRef = useRef(24000);
   const usingDeepgramRef = useRef(false);
   const recognitionRef = useRef<{ abort: () => void } | null>(null);
 
@@ -75,6 +81,15 @@ export default function VoiceCallOverlay({
   }, [isMuted]);
 
   useEffect(() => {
+    openBookingModalRef.current = onOpenBookingModal;
+  }, [onOpenBookingModal]);
+
+  useEffect(() => {
+    fallbackSendRef.current = onFallbackSendMessage;
+  }, [onFallbackSendMessage]);
+
+  useEffect(() => {
+    activeRef.current = true;
     const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') handleEndCall();
@@ -82,6 +97,12 @@ export default function VoiceCallOverlay({
     document.addEventListener('keydown', onKey);
 
     const stopPlayback = () => {
+      if (pcmFlushTimerRef.current) {
+        clearTimeout(pcmFlushTimerRef.current);
+        pcmFlushTimerRef.current = null;
+      }
+      pcmQueueRef.current = [];
+      pcmQueuedSamplesRef.current = 0;
       activeSourcesRef.current.forEach((s) => {
         try {
           s.stop();
@@ -93,17 +114,29 @@ export default function VoiceCallOverlay({
       }
     };
 
-    const playPcmChunk = (buffer: ArrayBuffer, sampleRate: number) => {
+    const flushPcmQueue = () => {
+      if (pcmFlushTimerRef.current) {
+        clearTimeout(pcmFlushTimerRef.current);
+        pcmFlushTimerRef.current = null;
+      }
       const ctx = playbackCtxRef.current;
-      if (!activeRef.current || !ctx) return;
+      const totalSamples = pcmQueuedSamplesRef.current;
+      if (!activeRef.current || !ctx || totalSamples === 0) return;
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
-      const int16 = new Int16Array(buffer);
-      if (int16.length === 0) return;
+      const chunks = pcmQueueRef.current;
+      pcmQueueRef.current = [];
+      pcmQueuedSamplesRef.current = 0;
 
-      const float32 = new Float32Array(int16.length);
-      for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
+      const float32 = new Float32Array(totalSamples);
+      let offset = 0;
+      for (const chunk of chunks) {
+        for (let i = 0; i < chunk.length; i++) {
+          float32[offset++] = chunk[i] / 32768;
+        }
+      }
 
+      const sampleRate = pcmSampleRateRef.current || 24000;
       const audioBuffer = ctx.createBuffer(1, float32.length, sampleRate);
       audioBuffer.getChannelData(0).set(float32);
 
@@ -112,18 +145,48 @@ export default function VoiceCallOverlay({
       src.connect(ctx.destination);
 
       const now = ctx.currentTime;
-      if (nextPlayTimeRef.current < now) nextPlayTimeRef.current = now;
+      // Add 150ms initial jitter buffer ONLY at the start of a new utterance;
+      // if an ongoing stream falls behind, catch up at `now` without injecting silence gaps.
+      if (activeSourcesRef.current.length === 0 && nextPlayTimeRef.current <= now) {
+        nextPlayTimeRef.current = now + 0.15;
+      } else if (nextPlayTimeRef.current < now) {
+        nextPlayTimeRef.current = now;
+      }
       src.start(nextPlayTimeRef.current);
       nextPlayTimeRef.current += audioBuffer.duration;
       activeSourcesRef.current.push(src);
 
       src.onended = () => {
         activeSourcesRef.current = activeSourcesRef.current.filter((x) => x !== src);
-        if (activeSourcesRef.current.length === 0 && activeRef.current && usingDeepgramRef.current && !isMutedRef.current) {
+        if (
+          activeSourcesRef.current.length === 0 &&
+          pcmQueuedSamplesRef.current === 0 &&
+          activeRef.current &&
+          usingDeepgramRef.current &&
+          !isMutedRef.current
+        ) {
           setOrbState('listening');
           setStatusText(isEn ? 'Listening...' : 'Mendengarkan...');
         }
       };
+    };
+
+    const playPcmChunk = (buffer: ArrayBuffer, sampleRate: number) => {
+      if (!activeRef.current || !playbackCtxRef.current) return;
+      const sampleCount = Math.floor(buffer.byteLength / 2);
+      if (sampleCount === 0) return;
+
+      pcmSampleRateRef.current = sampleRate;
+      const int16 = new Int16Array(buffer, 0, sampleCount);
+      pcmQueueRef.current.push(int16);
+      pcmQueuedSamplesRef.current += sampleCount;
+
+      // Batch small WebSocket frames (~80ms at 24kHz = 1920 samples) to prevent boundary clicks
+      if (pcmQueuedSamplesRef.current >= Math.round(sampleRate * 0.08)) {
+        flushPcmQueue();
+      } else if (!pcmFlushTimerRef.current) {
+        pcmFlushTimerRef.current = setTimeout(flushPcmQueue, 60);
+      }
     };
 
     const startWebSpeechFallback = () => {
@@ -168,7 +231,7 @@ export default function VoiceCallOverlay({
           setTranscript(`"${trimmed}"`);
           setOrbState('thinking');
           setStatusText(isEn ? 'Aegora Assist is thinking...' : 'Aegora Assist sedang berpikir...');
-          const reply = await onFallbackSendMessage(trimmed);
+          const reply = await fallbackSendRef.current(trimmed);
           setTranscript(reply);
           if ('speechSynthesis' in window && activeRef.current) {
             setOrbState('speaking');
@@ -193,7 +256,7 @@ export default function VoiceCallOverlay({
     const start = async () => {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
-        playbackCtxRef.current = new AudioCtx({ sampleRate: 24000 });
+        playbackCtxRef.current = new AudioCtx();
         if (playbackCtxRef.current.state === 'suspended') {
           playbackCtxRef.current.resume().catch(() => {});
         }
@@ -259,6 +322,8 @@ export default function VoiceCallOverlay({
                 if (cCtx.state === 'suspended') await cCtx.resume().catch(() => {});
                 const src = cCtx.createMediaStreamSource(stream);
                 const proc = cCtx.createScriptProcessor(4096, 1, 1);
+                const silentGain = cCtx.createGain();
+                silentGain.gain.value = 0;
                 sourceRef.current = src;
                 processorRef.current = proc;
                 proc.onaudioprocess = (e) => {
@@ -267,7 +332,8 @@ export default function VoiceCallOverlay({
                   ws.send(float32ToInt16(down).buffer);
                 };
                 src.connect(proc);
-                proc.connect(cCtx.destination);
+                proc.connect(silentGain);
+                silentGain.connect(cCtx.destination);
               }
               break;
             }
@@ -285,6 +351,7 @@ export default function VoiceCallOverlay({
               setStatusText(isEn ? 'Speaking...' : 'Berbicara...');
               break;
             case 'AgentAudioDone':
+              flushPcmQueue();
               if (activeSourcesRef.current.length === 0 && !isMutedRef.current) {
                 setOrbState('listening');
                 setStatusText(isEn ? 'Listening...' : 'Mendengarkan...');
@@ -299,7 +366,7 @@ export default function VoiceCallOverlay({
                   msg.role === 'assistant' &&
                   /(formulir reservasi|formulir booking|sudah saya buka|sudah dibuka)/i.test(msg.content);
                 if (isUserBooking || isAssistantBooking) {
-                  onOpenBookingModal();
+                  openBookingModalRef.current();
                 }
               }
               break;
@@ -308,7 +375,7 @@ export default function VoiceCallOverlay({
               for (const fn of fns) {
                 const fnId = fn.id || fn.function_call_id;
                 const fnName = fn.name || fn.function_name;
-                if (fnName === 'open_booking_form') onOpenBookingModal();
+                if (fnName === 'open_booking_form') openBookingModalRef.current();
 
                 let args = {};
                 try {
@@ -324,7 +391,7 @@ export default function VoiceCallOverlay({
                   });
                   const fnJson = await fnRes.json();
                   resultPayload = fnJson?.result || fnJson;
-                  if (resultPayload?.ui_action === 'open_booking_modal') onOpenBookingModal();
+                  if (resultPayload?.ui_action === 'open_booking_modal') openBookingModalRef.current();
                 } catch {}
 
                 if (ws.readyState === WebSocket.OPEN) {
@@ -374,7 +441,7 @@ export default function VoiceCallOverlay({
       recognitionRef.current?.abort();
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     };
-  }, [isEn, onFallbackSendMessage, onOpenBookingModal, sessionId]);
+  }, [isEn, sessionId]);
 
   const handleEndCall = () => {
     activeRef.current = false;
