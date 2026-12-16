@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Bell, CalendarCheck, LogOut, Utensils } from 'lucide-react';
+import { useAuth } from '@/components/AuthContext';
 
 interface Ticket {
   id: number;
@@ -39,6 +40,7 @@ interface Booking {
 
 export default function AdminDashboardPage() {
   const router = useRouter();
+  const { logout } = useAuth();
   const [loading, setLoading] = useState(true);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [escalations, setEscalations] = useState<Escalation[]>([]);
@@ -100,8 +102,9 @@ export default function AdminDashboardPage() {
   };
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await logout();
     router.push('/');
+    router.refresh();
   };
 
   if (loading) {

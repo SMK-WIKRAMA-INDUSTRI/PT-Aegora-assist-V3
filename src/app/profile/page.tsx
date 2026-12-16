@@ -23,6 +23,7 @@ import PublicNavbar from '@/components/PublicNavbar';
 import PublicFooter from '@/components/PublicFooter';
 import { useWishlist } from '@/components/WishlistContext';
 import { useLanguage } from '@/components/LanguageContext';
+import { useAuth } from '@/components/AuthContext';
 
 interface UserData {
   id: number;
@@ -47,6 +48,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const { savedPlaces, toggleSave } = useWishlist();
   const { isEn } = useLanguage();
+  const { logout } = useAuth();
 
   const [user, setUser] = useState<UserData | null>(null);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -87,7 +89,7 @@ export default function ProfilePage() {
   }, [router]);
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await logout();
     router.push('/');
     router.refresh();
   };

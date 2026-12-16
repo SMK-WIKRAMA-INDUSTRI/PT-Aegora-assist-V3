@@ -3,17 +3,21 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowRight } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageContext';
+import { useAuth } from '@/components/AuthContext';
 
 export default function RegisterPage() {
   const router = useRouter();
   const { lang, isEn, setLang } = useLanguage();
+  const { setAuthUser } = useAuth();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordConfirmation, setShowPasswordConfirmation] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -38,6 +42,9 @@ export default function RegisterPage() {
       if (!res.ok) {
         setError(data.error || (isEn ? 'Registration failed.' : 'Pendaftaran gagal.'));
         return;
+      }
+      if (data.user) {
+        setAuthUser(data.user);
       }
       router.push(data.redirectTo || '/chat');
       router.refresh();
@@ -160,28 +167,72 @@ export default function RegisterPage() {
             <label htmlFor="reg-password" className="block text-sm font-semibold text-[var(--text)] mb-1.5">
               {isEn ? 'Password (Min. 6 Characters)' : 'Kata Sandi (Min. 6 Karakter)'}
             </label>
-            <input
-              id="reg-password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
-            />
+            <div className="relative">
+              <input
+                id="reg-password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                className="w-full h-[52px] pl-4 pr-12 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={
+                  showPassword
+                    ? isEn
+                      ? 'Hide password'
+                      : 'Sembunyikan kata sandi'
+                    : isEn
+                      ? 'Show password'
+                      : 'Tampilkan kata sandi'
+                }
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-muted)] hover:text-[var(--text)] transition"
+              >
+                {showPassword ? (
+                  <EyeOff className="w-5 h-5" strokeWidth={1.5} />
+                ) : (
+                  <Eye className="w-5 h-5" strokeWidth={1.5} />
+                )}
+              </button>
+            </div>
           </div>
 
           <div>
             <label htmlFor="reg-password-confirm" className="block text-sm font-semibold text-[var(--text)] mb-1.5">
               {isEn ? 'Confirm Password' : 'Konfirmasi Kata Sandi'}
             </label>
-            <input
-              id="reg-password-confirm"
-              type="password"
-              value={passwordConfirmation}
-              onChange={(e) => setPasswordConfirmation(e.target.value)}
-              required
-              className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
-            />
+            <div className="relative">
+              <input
+                id="reg-password-confirm"
+                type={showPasswordConfirmation ? 'text' : 'password'}
+                value={passwordConfirmation}
+                onChange={(e) => setPasswordConfirmation(e.target.value)}
+                required
+                className="w-full h-[52px] pl-4 pr-12 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPasswordConfirmation((prev) => !prev)}
+                aria-label={
+                  showPasswordConfirmation
+                    ? isEn
+                      ? 'Hide confirm password'
+                      : 'Sembunyikan konfirmasi kata sandi'
+                    : isEn
+                      ? 'Show confirm password'
+                      : 'Tampilkan konfirmasi kata sandi'
+                }
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-muted)] hover:text-[var(--text)] transition"
+              >
+                {showPasswordConfirmation ? (
+                  <EyeOff className="w-5 h-5" strokeWidth={1.5} />
+                ) : (
+                  <Eye className="w-5 h-5" strokeWidth={1.5} />
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="pt-2">

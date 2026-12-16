@@ -32,7 +32,7 @@ export async function POST(req: Request) {
       name: user.name,
     });
 
-    const redirectTo = isStaffRole(user.role, user.email) ? '/admin' : '/chat';
+    const redirectTo = isStaffRole(user.role, user.email) ? '/admin' : '/';
     return NextResponse.json({
       status: 'success',
       redirectTo,

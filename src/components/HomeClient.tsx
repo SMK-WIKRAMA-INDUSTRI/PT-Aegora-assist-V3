@@ -12,7 +12,6 @@ import {
   MapPin,
   MessageSquare,
   Minus,
-  Play,
   Plus,
   Search,
   Sparkles,
@@ -25,165 +24,7 @@ import PublicNavbar from './PublicNavbar';
 import PublicFooter from './PublicFooter';
 import { useWishlist } from './WishlistContext';
 import { useLanguage } from './LanguageContext';
-
-interface Destination {
-  id: string;
-  name: string;
-  country: string;
-  category: 'Coastal Cliffs' | 'Island Villas' | 'Heritage';
-  rating: string;
-  reviewsId: string;
-  reviewsEn: string;
-  price: string;
-  priceTier: 'essential' | 'signature' | 'luxury';
-  durationId: string;
-  durationEn: string;
-  descriptionId: string;
-  descriptionEn: string;
-  image: string;
-  highlightsId: string[];
-  highlightsEn: string[];
-}
-
-const DESTINATIONS: Destination[] = [
-  {
-    id: 'santorini',
-    name: 'Santorini, Greece',
-    country: 'Aegean Sea',
-    category: 'Coastal Cliffs',
-    rating: '4.9',
-    reviewsId: '1,2 rb ulasan',
-    reviewsEn: '1.2K reviews',
-    price: 'IDR 2.450.000',
-    priceTier: 'luxury',
-    durationId: '4 Malam',
-    durationEn: '4 Nights',
-    descriptionId:
-      'Tebing kapur putih menghadap kaldera biru keemasan dengan kolam infinity pribadi dan sarapan teras senja.',
-    descriptionEn:
-      'Whitewashed limestone cliffs overlooking the golden caldera with a private infinity pool and sunset terrace dining.',
-    image: 'https://images.unsplash.com/photo-1570077188670-e3a8d69ac5ff?auto=format&fit=crop&w=1000&q=80',
-    highlightsId: ['Kolam Infinity Tebing Privat', 'Santap Senja Kaldera', 'AI Concierge Aegora 24/7'],
-    highlightsEn: ['Private Cliff Infinity Pool', 'Sunset Caldera Dining', '24/7 Aegora Concierge'],
-  },
-  {
-    id: 'uluwatu',
-    name: 'Uluwatu, Bali',
-    country: 'Indonesia',
-    category: 'Coastal Cliffs',
-    rating: '4.9',
-    reviewsId: '980 ulasan',
-    reviewsEn: '980 reviews',
-    price: 'IDR 1.850.000',
-    priceTier: 'signature',
-    durationId: '3 Malam',
-    durationEn: '3 Nights',
-    descriptionId:
-      'Sanctuary batu kapur di atas Samudra Hindia dengan akses pantai tersembunyi dan spa holistik Nusantara.',
-    descriptionEn:
-      'Limestone cliff sanctuary perched above the Indian Ocean with hidden cove access and holistic Balinese spa.',
-    image: 'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=1000&q=80',
-    highlightsId: ['Suite Tebing Samudra', 'Royal Balinese Spa', 'Folio Dining The Verandah'],
-    highlightsEn: ['Ocean Cliff Suite', 'Royal Balinese Spa', 'Folio Dining The Verandah'],
-  },
-  {
-    id: 'amalfi',
-    name: 'Amalfi Coast, Italy',
-    country: 'Tyrrhenian Coast',
-    category: 'Heritage',
-    rating: '4.8',
-    reviewsId: '840 ulasan',
-    reviewsEn: '840 reviews',
-    price: 'IDR 2.950.000',
-    priceTier: 'luxury',
-    durationId: '5 Malam',
-    durationEn: '5 Nights',
-    descriptionId:
-      'Kebun lemon bertingkat, arsitektur klasik pesisir, dan pelayaran privat menyusuri teluk Ravello hingga Positano.',
-    descriptionEn:
-      'Terraced lemon groves, timeless coastal architecture, and private wooden boat voyages from Ravello to Positano.',
-    image: 'https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1000&q=80',
-    highlightsId: ['Sewa Perahu Kayu Privat', 'Teras Kebun Lemon', 'Kurasi Sommelier'],
-    highlightsEn: ['Private Wooden Boat Charter', 'Lemon Grove Terrace', 'Sommelier Pairing'],
-  },
-  {
-    id: 'raja-ampat',
-    name: 'Raja Ampat, Papua',
-    country: 'Indonesia',
-    category: 'Island Villas',
-    rating: '5.0',
-    reviewsId: '610 ulasan',
-    reviewsEn: '610 reviews',
-    price: 'IDR 1.250.000',
-    priceTier: 'essential',
-    durationId: '4 Malam',
-    durationEn: '4 Nights',
-    descriptionId:
-      'Vila kayu di atas laguna sebening kristal dengan terumbu karang terjaga dan langit senja keemasan tanpa batas.',
-    descriptionEn:
-      'Overwater timber villas above crystal lagoons with pristine coral reefs and endless golden-hour horizons.',
-    image: 'https://images.unsplash.com/photo-1540202404-a2f29016b523?auto=format&fit=crop&w=1000&q=80',
-    highlightsId: ['Vila Atas Air', 'Pemandu Snorkeling Privat', 'Antar-Jemput Bandara Laut'],
-    highlightsEn: ['Overwater Bungalow', 'Private Snorkel Guide', 'Airport Sea Transfer'],
-  },
-];
-
-const CURATED_TOURS = [
-  {
-    id: 'tide-suite',
-    titleId: 'Tide Suite & Suaka Pesisir',
-    titleEn: 'Tide Suite & Coastal Sanctuary',
-    subtitleId: 'Executive Club Suite · 3 Malam · Folio All-Inclusive',
-    subtitleEn: 'Executive Club Suite · 3 Nights · Folio All-Inclusive',
-    durationId: '3 Hari / 2 Malam',
-    durationEn: '3 Days / 2 Nights',
-    priceId: 'IDR 2.450.000++ / malam',
-    priceEn: 'IDR 2,450,000++ / night',
-    descriptionId:
-      'Suite menghadap laut dengan akses Club Lounge lantai 21, bathtub marmer hangat, dan layanan personal concierge 24 jam.',
-    descriptionEn:
-      'Ocean-facing suite with 21st-floor Club Lounge access, warm marble soaking tub, and 24-hour personal concierge.',
-    image: 'https://images.unsplash.com/photo-1591088398332-8a7791972843?auto=format&fit=crop&w=900&q=80',
-    promptId: 'Saya ingin memesan Executive Club Suite (Tide Suite & Suaka Pesisir)',
-    promptEn: 'I would like to book the Executive Club Suite (Tide Suite & Coastal Sanctuary)',
-  },
-  {
-    id: 'deluxe-horizon',
-    titleId: 'Pelarian Horizon Keemasan Deluxe',
-    titleEn: 'Golden Horizon Deluxe Escape',
-    subtitleId: 'Deluxe King / Twin Room · 2 Malam · Sarapan The Verandah',
-    subtitleEn: 'Deluxe King / Twin Room · 2 Nights · The Verandah Breakfast',
-    durationId: '2 Hari / 1 Malam',
-    durationEn: '2 Days / 1 Night',
-    priceId: 'IDR 1.250.000++ / malam',
-    priceEn: 'IDR 1,250,000++ / night',
-    descriptionId:
-      'Kamar 36 m² bernuansa batu krem hangat, tempat tidur King Koil, walk-in rain shower, serta check-out ekspres.',
-    descriptionEn:
-      'Warm cream-stone 36 m² sanctuary with King Koil bedding, walk-in rain shower, and effortless express check-out.',
-    image: 'https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=900&q=80',
-    promptId: 'Saya ingin memesan Deluxe King Room (Pelarian Horizon Keemasan)',
-    promptEn: 'I would like to book the Deluxe King Room (Golden Horizon Deluxe Escape)',
-  },
-  {
-    id: 'cliff-wellness',
-    titleId: 'Retret Kebugaran Aegea & Nusantara',
-    titleEn: 'Aegean & Nusantara Wellness Retreat',
-    subtitleId: 'Aegora Spa Lantai 5 · Cabana Kolam Privat · Transfer Bandara',
-    subtitleEn: '5th Floor Aegora Spa · Private Pool Cabana · Airport Transfer',
-    durationId: '4 Hari / 3 Malam',
-    durationEn: '4 Days / 3 Nights',
-    priceId: 'IDR 3.150.000++ / paket',
-    priceEn: 'IDR 3,150,000++ / package',
-    descriptionId:
-      'Gabungan terapi Royal Balinese Massage 90 menit, Afternoon High Tea di Sky Lounge, dan penjemputan sedan privat.',
-    descriptionEn:
-      'Combines a 90-minute Royal Balinese Massage, Afternoon High Tea at the Sky Lounge, and private sedan transfer.',
-    image: 'https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=900&q=80',
-    promptId: 'Saya ingin memesan paket Retret Kebugaran dan Aegora Spa',
-    promptEn: 'I would like to book the Wellness Retreat package and Aegora Spa',
-  },
-];
+import { CURATED_TOURS, DESTINATIONS, type DestinationItem as Destination } from '@/lib/catalog';
 
 const STORIES = [
   {
@@ -231,7 +72,6 @@ export default function HomeClient() {
 
   const [selectedCategory, setSelectedCategory] = useState<'All' | 'Coastal Cliffs' | 'Island Villas' | 'Heritage'>('All');
   const [activeDestination, setActiveDestination] = useState<Destination | null>(null);
-  const [videoModalOpen, setVideoModalOpen] = useState<'guide' | 'stories' | null>(null);
   const [storyIndex, setStoryIndex] = useState(0);
 
   const scrollToSection = (id: string) => {
@@ -241,17 +81,36 @@ export default function HomeClient() {
 
   const handleSearchJourneys = () => {
     setActivePopover(null);
-    if (searchDest) {
-      const match = DESTINATIONS.find((d) => d.name.toLowerCase().includes(searchDest.toLowerCase()));
-      if (match) setSelectedCategory(match.category);
+    if (searchDest.trim()) {
+      setSelectedCategory('All');
     }
     scrollToSection('destinations');
   };
 
+  const normalizedQuery = searchDest.trim().toLowerCase();
+
+  const matchesDestinationQuery = (d: Destination, query: string) => {
+    if (!query) return true;
+    const haystack = [
+      d.name,
+      d.country,
+      d.category,
+      d.descriptionId,
+      d.descriptionEn,
+      ...d.highlightsId,
+      ...d.highlightsEn,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(query);
+  };
+
+  const destinationSuggestions = DESTINATIONS.filter((d) => matchesDestinationQuery(d, normalizedQuery));
+
   const filteredDestinations = DESTINATIONS.filter((d) => {
     const catOk = selectedCategory === 'All' || d.category === selectedCategory;
     const budgetOk = budget === 'any' || d.priceTier === budget;
-    const destOk = !searchDest || d.name.toLowerCase().includes(searchDest.toLowerCase());
+    const destOk = matchesDestinationQuery(d, normalizedQuery);
     return catOk && budgetOk && destOk;
   });
 
@@ -262,7 +121,6 @@ export default function HomeClient() {
     Heritage: isEn ? 'Heritage' : 'Klasik & Budaya',
   };
 
-  const destLabel = searchDest || (isEn ? 'Where to go?' : 'Mau ke mana?');
   const budgetLabel =
     budget === 'essential'
       ? isEn
@@ -318,9 +176,14 @@ export default function HomeClient() {
           <PublicNavbar
             embedded
             activeNav="home"
-            onSearchClick={() => {
-              scrollToSection('home-search-bar');
-              setActivePopover('dest');
+            onSelectDestination={(query) => {
+              setSearchDest(query);
+              setSelectedCategory('All');
+              setActivePopover(null);
+              scrollToSection('destinations');
+            }}
+            onSelectHotel={() => {
+              scrollToSection('tours');
             }}
           />
 
@@ -368,17 +231,6 @@ export default function HomeClient() {
                   <span>{isEn ? 'Explore Destinations' : 'Jelajahi Destinasi'}</span>
                   <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setVideoModalOpen('guide')}
-                  className="inline-flex items-center gap-3 text-sm font-semibold text-[var(--text)] hover:text-[var(--bronze)] transition group"
-                >
-                  <span className="w-12 h-12 rounded-full bg-[var(--surface)]/95 border border-[var(--ink)]/30 group-hover:border-[var(--ink)] flex items-center justify-center shadow-xs transition">
-                    <Play className="w-4 h-4 fill-current ml-0.5" strokeWidth={1.5} />
-                  </span>
-                  <span>{isEn ? 'Watch Guide' : 'Tonton Panduan'}</span>
-                </button>
               </div>
             </div>
 
@@ -410,19 +262,58 @@ export default function HomeClient() {
             <div id="home-search-bar" className="relative">
               <div className="glass-panel rounded-[var(--r-lg)] xl:rounded-full xl:h-20 p-3 xl:pl-5 xl:pr-3 shadow-[var(--shadow-float)] grid grid-cols-1 md:grid-cols-2 xl:flex items-center gap-2 xl:gap-1 overflow-hidden">
                 {/* Field 1: Destinations */}
-                <button
-                  type="button"
-                  onClick={() => setActivePopover((p) => (p === 'dest' ? null : 'dest'))}
-                  className="flex-1 min-w-0 text-left px-3 py-2 rounded-full hover:bg-[var(--surface)]/70 transition flex items-center gap-3"
+                <div
+                  onClick={() => {
+                    setActivePopover('dest');
+                    document.getElementById('hero-destination-input')?.focus();
+                  }}
+                  className="flex-1 min-w-0 text-left px-3 py-2 rounded-full hover:bg-[var(--surface)]/70 transition flex items-center gap-3 cursor-text"
                 >
                   <MapPin className="w-5 h-5 text-[var(--bronze)] shrink-0" strokeWidth={1.5} />
-                  <div className="min-w-0">
-                    <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                  <div className="min-w-0 flex-1">
+                    <label
+                      htmlFor="hero-destination-input"
+                      className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] cursor-text"
+                    >
                       {isEn ? 'Destinations' : 'Destinasi'}
-                    </span>
-                    <span className="block text-sm font-semibold text-[var(--text)] truncate">{destLabel}</span>
+                    </label>
+                    <input
+                      id="hero-destination-input"
+                      type="text"
+                      value={searchDest}
+                      onFocus={() => setActivePopover('dest')}
+                      onChange={(e) => {
+                        setSearchDest(e.target.value);
+                        setActivePopover('dest');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSearchJourneys();
+                        } else if (e.key === 'Escape') {
+                          setActivePopover(null);
+                        }
+                      }}
+                      placeholder={isEn ? 'Where to go?' : 'Mau ke mana?'}
+                      autoComplete="off"
+                      className="w-full bg-transparent text-sm font-semibold text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none truncate"
+                    />
                   </div>
-                </button>
+                  {searchDest && (
+                    <button
+                      type="button"
+                      aria-label={isEn ? 'Clear destination' : 'Hapus destinasi'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSearchDest('');
+                        document.getElementById('hero-destination-input')?.focus();
+                      }}
+                      className="w-6 h-6 rounded-full hover:bg-[var(--sand)]/60 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] shrink-0 transition"
+                    >
+                      <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
 
                 <span className="hidden xl:block w-px h-8 bg-[var(--border)] mx-1" aria-hidden="true" />
 
@@ -526,11 +417,12 @@ export default function HomeClient() {
                   </div>
 
                   {activePopover === 'dest' && (
-                    <div className="grid grid-cols-1 gap-1.5">
+                    <div className="grid grid-cols-1 gap-1.5 max-h-64 overflow-y-auto">
                       <button
                         type="button"
                         onClick={() => {
                           setSearchDest('');
+                          setSelectedCategory('All');
                           setActivePopover(null);
                         }}
                         className={`text-left px-4 py-2.5 rounded-[var(--r-sm)] text-sm font-medium transition ${
@@ -541,23 +433,34 @@ export default function HomeClient() {
                       >
                         {isEn ? 'All Destinations' : 'Semua Destinasi'}
                       </button>
-                      {DESTINATIONS.map((d) => (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => {
-                            setSearchDest(d.name);
-                            setActivePopover(null);
-                          }}
-                          className={`text-left px-4 py-2.5 rounded-[var(--r-sm)] text-sm font-medium transition ${
-                            searchDest === d.name
-                              ? 'bg-[var(--ink)] text-[var(--text-inverse)]'
-                              : 'hover:bg-[var(--sand)]/50 text-[var(--text)]'
-                          }`}
-                        >
-                          {d.name}
-                        </button>
-                      ))}
+                      {destinationSuggestions.length === 0 ? (
+                        <p className="px-4 py-3 text-sm text-[var(--text-muted)]">
+                          {isEn
+                            ? `No destination matching "${searchDest}".`
+                            : `Tidak ada destinasi yang cocok dengan "${searchDest}".`}
+                        </p>
+                      ) : (
+                        destinationSuggestions.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchDest(d.name);
+                              setSelectedCategory('All');
+                              setActivePopover(null);
+                              scrollToSection('destinations');
+                            }}
+                            className={`text-left px-4 py-2.5 rounded-[var(--r-sm)] text-sm font-medium transition flex items-center justify-between gap-2 ${
+                              searchDest === d.name
+                                ? 'bg-[var(--ink)] text-[var(--text-inverse)]'
+                                : 'hover:bg-[var(--sand)]/50 text-[var(--text)]'
+                            }`}
+                          >
+                            <span>{d.name}</span>
+                            <span className="text-xs opacity-70">{d.country}</span>
+                          </button>
+                        ))
+                      )}
                     </div>
                   )}
 
@@ -649,7 +552,7 @@ export default function HomeClient() {
               )}
             </div>
 
-            {/* Bottom Showcase Rows: 2 Featured Destinations + Balanced Stats & Video Story */}
+            {/* Bottom Showcase Rows: 2 Featured Destinations + Statistics & Testimonial */}
             <div className="space-y-5">
               {/* Row 1: 2 Featured Destinations */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
@@ -717,10 +620,8 @@ export default function HomeClient() {
                 ))}
               </div>
 
-              {/* Row 2: Statistics + Testimonial & Video Story */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-                {/* B. Statistics + Testimonial (7 cols) */}
-                <div className="md:col-span-7 bg-[var(--surface)] rounded-[var(--r-md)] p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-4">
+              {/* Row 2: Statistics + Testimonial */}
+              <div className="bg-[var(--surface)] rounded-[var(--r-md)] p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
                     { icon: MapPin, num: '250+', label: isEn ? 'Unique Destinations' : 'Destinasi Unik' },
@@ -784,49 +685,6 @@ export default function HomeClient() {
                       {isEn ? 'Santorini Sanctuary' : 'Suaka Santorini'}
                     </p>
                   </div>
-                </div>
-              </div>
-
-                {/* C. Video Story (5 cols) */}
-                <div
-                  onClick={() => setVideoModalOpen('stories')}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setVideoModalOpen('stories');
-                    }
-                  }}
-                  className="md:col-span-5 relative rounded-[var(--r-md)] overflow-hidden shadow-[var(--shadow-soft)] aegora-card-hover min-h-[210px] cursor-pointer flex flex-col justify-end p-5"
-                >
-                <img
-                  src="https://images.unsplash.com/photo-1540202404-a2f29016b523?auto=format&fit=crop&w=900&q=80"
-                  alt={isEn ? 'Overwater coastal bay villa' : 'Vila di atas air teluk pesisir'}
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0"
-                  style={{
-                    background: 'linear-gradient(180deg, rgba(38,35,29,0.08) 0%, rgba(38,35,29,0.78) 100%)',
-                  }}
-                />
-                <div className="relative z-10 space-y-2.5 text-[var(--text-inverse)]">
-                  <span className="w-11 h-11 rounded-full bg-[var(--surface)] text-[var(--ink)] flex items-center justify-center shadow-md">
-                    <Play className="w-4 h-4 fill-current ml-0.5" strokeWidth={1.5} />
-                  </span>
-                  <div>
-                    <h3 className="font-serif text-xl font-semibold leading-tight">
-                      {isEn ? 'Real Places. Real Stories.' : 'Tempat Nyata. Kisah Nyata.'}
-                    </h3>
-                    <p className="text-xs text-[var(--text-inverse)]/85 mt-0.5">
-                      {isEn
-                        ? 'Watch traveler stories from around the world.'
-                        : 'Tonton kisah perjalanan tamu dari seluruh dunia.'}
-                    </p>
-                  </div>
-                </div>
                 </div>
               </div>
             </div>
@@ -1432,71 +1290,6 @@ export default function HomeClient() {
                   <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
                 </Link>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Video Guide / Stories Modal */}
-      {videoModalOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-[rgba(38,35,29,0.55)] backdrop-blur-xs">
-          <div className="w-full max-w-2xl bg-[var(--surface)] rounded-[var(--r-lg)] p-6 shadow-[var(--shadow-float)] space-y-4 aegora-fade-in-up">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
-                  {videoModalOpen === 'guide'
-                    ? isEn
-                      ? 'CONCIERGE GUIDE'
-                      : 'PANDUAN CONCIERGE'
-                    : isEn
-                      ? 'TRAVELER STORIES'
-                      : 'KISAH TAMU'}
-                </p>
-                <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">
-                  {videoModalOpen === 'guide'
-                    ? isEn
-                      ? 'How Aegora Journeys Work'
-                      : 'Cara Kerja Layanan Aegora'
-                    : isEn
-                      ? 'Real Places. Real Stories.'
-                      : 'Tempat Nyata. Kisah Nyata.'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                aria-label={isEn ? 'Close guide' : 'Tutup panduan'}
-                onClick={() => setVideoModalOpen(null)}
-                className="w-11 h-11 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text)]"
-              >
-                <X className="w-5 h-5" strokeWidth={1.5} />
-              </button>
-            </div>
-            <div className="relative aspect-[16/9] rounded-[var(--r-md)] overflow-hidden bg-[var(--ink)]">
-              <img
-                src={
-                  videoModalOpen === 'guide'
-                    ? 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80'
-                    : 'https://images.unsplash.com/photo-1540202404-a2f29016b523?auto=format&fit=crop&w=1200&q=80'
-                }
-                alt={isEn ? 'Golden hour coastal resort walkthrough' : 'Cuplikan resor tebing pesisir saat senja'}
-                className="w-full h-full object-cover opacity-85"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent flex flex-col justify-end p-6 text-[var(--text-inverse)] space-y-1">
-                <p className="text-sm font-medium">
-                  {isEn
-                    ? '[Caption] Experience instant cliffside reservations, real-time AI voice calls, and integrated room folio service 24/7.'
-                    : '[Teks] Nikmati reservasi tebing laut instan, panggilan suara AI real-time, dan layanan folio kamar terintegrasi 24/7.'}
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-3">
-              <Link
-                href="/chat"
-                className="h-12 px-6 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center gap-2"
-              >
-                <span>{isEn ? 'Try Live Concierge Now' : 'Coba Live Concierge Sekarang'}</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-              </Link>
             </div>
           </div>
         </div>

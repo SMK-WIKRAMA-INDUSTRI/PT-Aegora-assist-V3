@@ -5,19 +5,22 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowRight, Briefcase, User } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageContext';
+import { useAuth } from '@/components/AuthContext';
 
 export default function LoginPage() {
   const router = useRouter();
   const { lang, isEn, setLang } = useLanguage();
+  const { setAuthUser } = useAuth();
   const [mode, setMode] = useState<'user' | 'staff'>('user');
-  const [email, setEmail] = useState('tamu@aegora.com');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const switchMode = (nextMode: 'user' | 'staff') => {
     setMode(nextMode);
-    setEmail(nextMode === 'staff' ? 'admin@aegora.com' : 'tamu@aegora.com');
+    setEmail('');
+    setPassword('');
     setError('');
   };
 
@@ -37,7 +40,10 @@ export default function LoginPage() {
         setError(data.error || (isEn ? 'Login failed.' : 'Login gagal.'));
         return;
       }
-      router.push(data.redirectTo || '/chat');
+      if (data.user) {
+        setAuthUser(data.user);
+      }
+      router.push(data.redirectTo || '/');
       router.refresh();
     } catch {
       setError(isEn ? 'Network error. Please try again.' : 'Terjadi kendala jaringan. Silakan coba lagi.');
@@ -151,6 +157,15 @@ export default function LoginPage() {
               id="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              placeholder={
+                mode === 'staff'
+                  ? isEn
+                    ? 'Enter your staff email'
+                    : 'Masukkan email staf Anda'
+                  : isEn
+                    ? 'Enter your email'
+                    : 'Masukkan email Anda'
+              }
               required
               className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
             />
@@ -165,6 +180,7 @@ export default function LoginPage() {
               id="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              placeholder={isEn ? 'Enter your password' : 'Masukkan kata sandi Anda'}
               required
               className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
             />
@@ -209,23 +225,6 @@ export default function LoginPage() {
             </Link>
           </div>
         )}
-
-        <div className="bg-[var(--canvas)] border border-[var(--border)] rounded-[var(--r-md)] p-3.5 text-center text-xs space-y-1">
-          <span className="font-semibold text-[var(--bronze)] uppercase tracking-[0.16em]">
-            {isEn ? 'Demo Account' : 'Akun Demo Siap Uji'}
-          </span>
-          {mode === 'user' ? (
-            <p className="text-[var(--text-muted)]">
-              {isEn ? 'Guest' : 'Tamu'}: <code className="text-[var(--text)]">tamu@aegora.com</code> | Pass:{' '}
-              <code className="text-[var(--text)]">password123</code>
-            </p>
-          ) : (
-            <p className="text-[var(--text-muted)]">
-              {isEn ? 'Staff' : 'Staf'}: <code className="text-[var(--text)]">admin@aegora.com</code> | Pass:{' '}
-              <code className="text-[var(--text)]">password123</code>
-            </p>
-          )}
-        </div>
       </div>
     </div>
   );

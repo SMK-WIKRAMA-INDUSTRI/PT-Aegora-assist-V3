@@ -3,6 +3,7 @@ import { Cormorant_Garamond, DM_Sans } from 'next/font/google';
 import './globals.css';
 import { WishlistProvider } from '@/components/WishlistContext';
 import { LanguageProvider } from '@/components/LanguageContext';
+import { AuthProvider } from '@/components/AuthContext';
 
 const cormorant = Cormorant_Garamond({
   subsets: ['latin'],
@@ -34,7 +35,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Lewati ke konten utama
         </a>
         <LanguageProvider>
-          <WishlistProvider>{children}</WishlistProvider>
+          <AuthProvider>
+            <WishlistProvider>{children}</WishlistProvider>
+          </AuthProvider>
         </LanguageProvider>
       </body>
     </html>
