@@ -1,4 +1,6 @@
 import { getSupabaseAdmin } from './supabase';
+import { getAiConfig } from './env';
+import { resolveConversationContext } from './tenant';
 import type { SerializedBooking } from './bookings';
 
 export interface ChatHistoryItem {
@@ -39,14 +41,28 @@ async function detectEmergencySituation(
   }
 
   const room = extractRoomNumber(message);
+  const { conversationId, hotelId } = await resolveConversationContext(sessionId);
   const supabase = getSupabaseAdmin();
   await supabase.from('urgent_escalations').insert({
-    session_id: sessionId || null,
+    hotel_id: hotelId,
+    conversation_id: conversationId,
     room_number: room || 'Tidak disebut',
     guest_message: message,
     sentiment: 'emergency',
     priority: 'critical',
     status: 'open',
+    updated_at: new Date().toISOString(),
+  });
+  await supabase.from('tasks').insert({
+    hotel_id: hotelId,
+    conversation_id: conversationId,
+    task_code: randomCode('CMP'),
+    department: 'complaints',
+    title: 'Emergency Safety Alert',
+    description: message,
+    room_number: room || 'Tidak disebut',
+    priority: 'critical',
+    status: 'pending',
     updated_at: new Date().toISOString(),
   });
 
@@ -73,14 +89,28 @@ async function detectUrgentComplaint(
   }
 
   const room = extractRoomNumber(message);
+  const { conversationId, hotelId } = await resolveConversationContext(sessionId);
   const supabase = getSupabaseAdmin();
   await supabase.from('urgent_escalations').insert({
-    session_id: sessionId || null,
+    hotel_id: hotelId,
+    conversation_id: conversationId,
     room_number: room || 'Tidak disebut',
     guest_message: message,
     sentiment: 'angry',
     priority: 'critical',
     status: 'open',
+    updated_at: new Date().toISOString(),
+  });
+  await supabase.from('tasks').insert({
+    hotel_id: hotelId,
+    conversation_id: conversationId,
+    task_code: randomCode('CMP'),
+    department: 'complaints',
+    title: 'Urgent Guest Complaint',
+    description: message,
+    room_number: room || 'Tidak disebut',
+    priority: 'critical',
+    status: 'pending',
     updated_at: new Date().toISOString(),
   });
 
@@ -108,13 +138,27 @@ async function detectHousekeepingRequest(
 
   const room = extractRoomNumber(message) || 'Belum disebut';
   const ticketCode = randomCode('HK');
+  const { conversationId, hotelId } = await resolveConversationContext(sessionId);
   const supabase = getSupabaseAdmin();
 
   await supabase.from('housekeeping_tickets').insert({
+    hotel_id: hotelId,
+    conversation_id: conversationId,
     ticket_code: ticketCode,
-    session_id: sessionId || null,
     room_number: room,
     items: message,
+    status: 'pending',
+    updated_at: new Date().toISOString(),
+  });
+  await supabase.from('tasks').insert({
+    hotel_id: hotelId,
+    conversation_id: conversationId,
+    task_code: ticketCode,
+    department: 'housekeeping',
+    title: 'Housekeeping Request',
+    description: message,
+    room_number: room,
+    priority: 'normal',
     status: 'pending',
     updated_at: new Date().toISOString(),
   });
@@ -134,7 +178,7 @@ async function detectHousekeepingRequest(
 
 async function detectRoomOrderRequest(
   message: string,
-  sessionId?: string | null,
+  _sessionId?: string | null,
   locale = 'id'
 ): Promise<ChatAiResult | null> {
   if (!/(pesan|order|mau makan|nasi goreng|kopi|teh|jus|wagyu|spa|pijat|massage|lulur)/i.test(message)) {
@@ -144,34 +188,17 @@ async function detectRoomOrderRequest(
     return null;
   }
 
-  const isSpa = /(spa|pijat|massage|lulur|aromaterapi)/i.test(message);
-  const type = isSpa ? 'spa' : 'fnb';
-  const room = extractRoomNumber(message) || 'Belum disebut';
-  const orderCode = randomCode('ORD');
-  const supabase = getSupabaseAdmin();
-
-  await supabase.from('room_orders').insert({
-    order_code: orderCode,
-    session_id: sessionId || null,
-    room_number: room,
-    type,
-    items_json: { request_text: message },
-    total_amount: 0,
-    billed_to_folio: true,
-    status: 'confirmed',
-    updated_at: new Date().toISOString(),
-  });
-
+  // Guardrail: block folio orders originating from public chat until guest check-in verification is implemented.
   const content =
     locale === 'en'
-      ? `${isSpa ? 'Spa Reservation' : 'F&B Order'} Confirmed (${orderCode})\n\nYour ${isSpa ? 'spa session' : 'dining order'} for ${room === 'Belum disebut' ? 'your room' : `Room ${room}`} has been logged and billed directly to your Room Folio.`
-      : `${isSpa ? 'Reservasi Aegora Spa' : 'Pesanan F&B The Verandah'} Dikonfirmasi (${orderCode})\n\nPesanan Anda untuk ${room === 'Belum disebut' ? 'kamar Anda' : `Kamar ${room}`} telah diproses dan tagihannya otomatis dicatat ke Folio Kamar Anda.`;
+      ? 'Room folio orders via public chat are currently unavailable until in-house check-in verification is active. Please contact our Front Desk or hotel staff directly to place an F&B or Spa order to your room folio.'
+      : 'Pesanan ke folio kamar melalui chat publik saat ini dinonaktifkan sementara hingga verifikasi check-in tamu aktif. Silakan hubungi Front Desk atau staf hotel secara langsung untuk memesan layanan F&B atau Spa ke folio kamar Anda.';
 
   return {
     content,
     facility: null,
-    special_action: { type: 'room_order', order_code: orderCode, order_type: type, room },
-    source: 'folio_order_dispatch',
+    special_action: { type: 'folio_order_blocked' },
+    source: 'folio_order_guardrail',
   };
 }
 
@@ -291,22 +318,24 @@ async function callNetraApi(
   history: ChatHistoryItem[],
   locale: string,
   docContext: string | null,
-  existingBookings: SerializedBooking[] = []
+  existingBookings: SerializedBooking[] = [],
+  hotelId = 1
 ): Promise<string | null> {
-  const apiKey = (process.env.NETRA_API_KEY || '').trim();
+  const aiConfig = getAiConfig();
+  const apiKey = aiConfig.netraApiKey;
   if (!apiKey || apiKey === 'YOUR_NETRA_API_KEY_HERE') {
     return null;
   }
 
-  const baseUrl = (process.env.NETRA_API_URL || 'https://api.netraruntime.com/v1').replace(/\/+$/, '');
-  const model = process.env.NETRA_MODEL || 'deepseek/deepseek-v4.1-flash';
+  const baseUrl = aiConfig.netraApiUrl.replace(/\/+$/, '');
+  const model = aiConfig.netraModel;
   const temperature = Number(process.env.NETRA_TEMPERATURE || 0.7);
   const maxTokens = Number(process.env.NETRA_MAX_TOKENS || 1500);
 
   const supabase = getSupabaseAdmin();
   const [hotelNameRes, personaRes] = await Promise.all([
-    supabase.from('hotel_settings').select('value').eq('key', 'hotel_name').maybeSingle(),
-    supabase.from('hotel_settings').select('value').eq('key', 'ai_persona').maybeSingle(),
+    supabase.from('hotel_settings').select('value').eq('hotel_id', hotelId).eq('key', 'hotel_name').maybeSingle(),
+    supabase.from('hotel_settings').select('value').eq('hotel_id', hotelId).eq('key', 'ai_persona').maybeSingle(),
   ]);
   const hotelName = hotelNameRes.data?.value || 'Aegora Hotel & Hospitality';
   const persona = personaRes.data?.value || 'jakarta_business';
@@ -426,12 +455,13 @@ export async function generateChatResponse(
   if (booking) return booking;
 
   let docContext: string | null = null;
-  if (sessionId) {
+  const { conversationId, hotelId } = await resolveConversationContext(sessionId);
+  if (conversationId) {
     const supabase = getSupabaseAdmin();
     const { data: docs } = await supabase
       .from('chat_documents')
       .select('file_name, extracted_text')
-      .eq('session_id', sessionId)
+      .eq('conversation_id', conversationId)
       .order('created_at', { ascending: false })
       .limit(3);
     if (docs && docs.length > 0) {
@@ -440,7 +470,7 @@ export async function generateChatResponse(
   }
 
   try {
-    const aiReply = await callNetraApi(message, history, locale, docContext, existingBookings);
+    const aiReply = await callNetraApi(message, history, locale, docContext, existingBookings, hotelId);
     if (aiReply) {
       return {
         content: aiReply,

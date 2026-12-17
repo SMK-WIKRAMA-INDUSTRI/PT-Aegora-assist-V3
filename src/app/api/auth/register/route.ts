@@ -2,9 +2,15 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { setSessionCookie } from '@/lib/auth';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
 
 export async function POST(req: Request) {
   try {
+    const rate = checkRateLimit(req, 'auth:register', 10, 60_000);
+    if (!rate.allowed) {
+      return rateLimitExceededResponse(rate.resetAt);
+    }
+
     const { name, phone, email, password, password_confirmation } = await req.json();
 
     if (!name || !phone || !email || !password) {
@@ -38,10 +44,10 @@ export async function POST(req: Request) {
         phone: String(phone).trim(),
         email: normalizedEmail,
         password: passwordHash,
-        role: 'user',
+        role: 'guest',
         updated_at: new Date().toISOString(),
       })
-      .select('id, name, email, role')
+      .select('id, name, email, role, hotel_id')
       .single();
 
     if (insertErr || !user) throw insertErr || new Error('Insert user gagal');
@@ -51,6 +57,7 @@ export async function POST(req: Request) {
       email: user.email,
       role: user.role,
       name: user.name,
+      hotelId: user.hotel_id ?? null,
     });
 
     return NextResponse.json({

@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Building2, MapPin, Menu, Search, Star, User, X } from 'lucide-react';
+import { ArrowRight, Building2, MapPin, Menu, Search, User, X } from 'lucide-react';
 import { useLanguage } from './LanguageContext';
 import { useAuth } from './AuthContext';
 import { CURATED_TOURS, DESTINATIONS } from '@/lib/catalog';
@@ -211,13 +211,9 @@ export default function PublicNavbar({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-[var(--text)] truncate">{dest.name}</p>
                   <p className="text-xs text-[var(--text-muted)] truncate">
-                    {dest.country} · {dest.price}
+                    {dest.country} · {isEn ? dest.priceEn : dest.priceId}
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text)] shrink-0">
-                  <Star className="w-3.5 h-3.5 fill-[var(--bronze)] text-[var(--bronze)]" strokeWidth={1.5} />
-                  {dest.rating}
-                </span>
               </button>
             ))}
           </div>

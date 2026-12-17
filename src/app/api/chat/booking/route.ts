@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { getSessionUser } from '@/lib/auth';
 import { getBookingsForUser, serializeBooking } from '@/lib/bookings';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
+import { resolveConversationContext } from '@/lib/tenant';
 
 export async function GET() {
   try {
@@ -22,6 +24,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const rate = checkRateLimit(req, 'chat:booking', 10, 60_000);
+    if (!rate.allowed) {
+      return rateLimitExceededResponse(rate.resetAt);
+    }
+
     const user = await getSessionUser();
     const body = await req.json();
     const {
@@ -65,13 +72,20 @@ export async function POST(req: Request) {
       : user?.email
         ? user.email.trim().toLowerCase()
         : null;
+    const requestedHotelId = Number(body.hotel_id) > 0 ? Number(body.hotel_id) : 1;
+    const { conversationId, hotelId } = await resolveConversationContext(
+      session_id ? String(session_id) : null,
+      requestedHotelId
+    );
 
     const { data: bookingRow, error: insertErr } = await supabase
       .from('guest_bookings')
       .insert({
+        hotel_id: hotelId,
+        room_id: Number(body.room_id) > 0 ? Number(body.room_id) : null,
         user_id: user?.id ?? null,
+        conversation_id: conversationId,
         booking_code: bookingCode,
-        session_id: session_id ? String(session_id) : null,
         guest_name: String(guest_name).trim(),
         guest_phone: String(guest_phone).trim(),
         guest_email: normalizedEmail,

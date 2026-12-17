@@ -9,19 +9,16 @@ import {
   BedDouble,
   CalendarDays,
   CheckCircle2,
-  Heart,
   KeyRound,
   LogOut,
   MessageSquare,
   Pencil,
-  Star,
   Users,
   X,
 } from 'lucide-react';
 import type { SerializedBooking } from '@/lib/bookings';
 import PublicNavbar from '@/components/PublicNavbar';
 import PublicFooter from '@/components/PublicFooter';
-import { useWishlist } from '@/components/WishlistContext';
 import { useLanguage } from '@/components/LanguageContext';
 import { useAuth } from '@/components/AuthContext';
 
@@ -46,7 +43,6 @@ interface ConversationItem {
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { savedPlaces, toggleSave } = useWishlist();
   const { isEn } = useLanguage();
   const { logout } = useAuth();
 
@@ -202,8 +198,8 @@ export default function ProfilePage() {
               </h1>
               <p className="text-sm md:text-base text-[var(--text-muted)] max-w-lg">
                 {isEn
-                  ? 'Manage your guest profile, booked rooms, saved destinations, and concierge chat history.'
-                  : 'Kelola profil tamu, kamar yang sudah dipesan, destinasi tersimpan, serta riwayat percakapan concierge.'}
+                  ? 'Manage your guest profile, booked rooms, and concierge chat history.'
+                  : 'Kelola profil tamu, kamar yang sudah dipesan, serta riwayat percakapan concierge.'}
               </p>
             </div>
           </div>
@@ -395,84 +391,6 @@ export default function ProfilePage() {
                     </div>
                   );
                 })}
-              </div>
-            )}
-          </section>
-
-          {/* Saved Wishlist Destinations (Section 6.2: Wishlist) */}
-          <section id="wishlist" className="scroll-mt-24 space-y-5">
-            <div className="flex items-end justify-between gap-3 flex-wrap">
-              <div>
-                <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
-                  {isEn ? 'SAVED PLACES' : 'DESTINASI TERSIMPAN'}
-                </p>
-                <h2 className="font-serif text-[30px] font-medium text-[var(--text)]">
-                  {isEn ? (
-                    <>
-                      Your <span className="italic text-[var(--bronze)]">saved</span> sanctuaries
-                    </>
-                  ) : (
-                    <>
-                      Suaka <span className="italic text-[var(--bronze)]">pilihan</span> Anda
-                    </>
-                  )}
-                </h2>
-              </div>
-              <span className="px-4 py-1.5 rounded-full bg-[var(--sand)] text-xs font-semibold text-[var(--text)]">
-                {isEn ? `${savedPlaces.length} Saved` : `${savedPlaces.length} Tersimpan`}
-              </span>
-            </div>
-
-            {savedPlaces.length === 0 ? (
-              <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-lg)] p-8 text-center space-y-3">
-                <Heart className="w-8 h-8 text-[var(--bronze)] mx-auto" strokeWidth={1.5} />
-                <p className="text-sm text-[var(--text-muted)]">
-                  Belum ada destinasi tersimpan. Tekan ikon hati di halaman utama untuk menyimpan destinasi favorit.
-                </p>
-                <Link
-                  href="/#destinations"
-                  className="h-11 px-5 rounded-full border border-[var(--ink)] text-sm font-semibold text-[var(--text)] inline-flex items-center gap-2"
-                >
-                  <span>Jelajahi Destinasi</span>
-                  <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                </Link>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {savedPlaces.map((place) => (
-                  <div
-                    key={place.id}
-                    className="bg-[var(--surface)] rounded-[var(--r-md)] p-3 shadow-[var(--shadow-soft)] aegora-card-hover space-y-3"
-                  >
-                    <div className="relative aspect-[4/3] rounded-[var(--r-sm)] overflow-hidden">
-                      <img src={place.image} alt={place.name} className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        aria-label={`Hapus ${place.name} dari wishlist`}
-                        onClick={() => toggleSave(place)}
-                        className="absolute top-2.5 right-2.5 w-11 h-11 rounded-full bg-[var(--surface)]/92 flex items-center justify-center"
-                      >
-                        <Heart className="w-4 h-4 fill-[var(--danger)] text-[var(--danger)]" strokeWidth={1.5} />
-                      </button>
-                    </div>
-                    <div className="px-1.5 pb-1.5 flex items-center justify-between gap-2">
-                      <div>
-                        <span className="text-xs text-[var(--text-muted)] inline-flex items-center gap-1">
-                          <Star className="w-3.5 h-3.5 fill-[var(--bronze)] text-[var(--bronze)]" strokeWidth={1.5} />
-                          {place.rating} · {place.region}
-                        </span>
-                        <h3 className="font-serif text-xl font-semibold text-[var(--text)]">{place.name}</h3>
-                      </div>
-                      <Link
-                        href={`/chat?new=1&prompt=${encodeURIComponent(`Saya ingin memesan perjalanan ke ${place.name}`)}`}
-                        aria-label={`Pesan ${place.name}`}
-                        className="w-11 h-11 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] flex items-center justify-center shrink-0"
-                      >
-                        <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                      </Link>
-                    </div>
-                  </div>
-                ))}
               </div>
             )}
           </section>

@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { getSessionUser } from '@/lib/auth';
 import { getBookingsForUser } from '@/lib/bookings';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
+import { resolveConversationContext } from '@/lib/tenant';
 
 function randCode(prefix: string) {
   return `${prefix}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
@@ -9,6 +11,11 @@ function randCode(prefix: string) {
 
 export async function POST(req: Request) {
   try {
+    const rate = checkRateLimit(req, 'voice:function-call', 20, 60_000);
+    if (!rate.allowed) {
+      return rateLimitExceededResponse(rate.resetAt);
+    }
+
     const body = await req.json();
     const name = String(body.name || '');
     const args = (body.arguments || {}) as Record<string, string>;
@@ -64,12 +71,15 @@ export async function POST(req: Request) {
       }
 
       case 'create_housekeeping_ticket': {
+        const { conversationId, hotelId } = await resolveConversationContext(sessionId);
+        const ticketCode = randCode('HK');
         const supabase = getSupabaseAdmin();
         const { data: ticket, error } = await supabase
           .from('housekeeping_tickets')
           .insert({
-            ticket_code: randCode('HK'),
-            session_id: sessionId,
+            hotel_id: hotelId,
+            conversation_id: conversationId,
+            ticket_code: ticketCode,
             room_number: String(args.room_number || ''),
             items: String(args.items || ''),
             status: 'pending',
@@ -77,6 +87,18 @@ export async function POST(req: Request) {
           })
           .select('ticket_code, room_number, items, status')
           .single();
+        await supabase.from('tasks').insert({
+          hotel_id: hotelId,
+          conversation_id: conversationId,
+          task_code: ticketCode,
+          department: 'housekeeping',
+          title: 'Voice Housekeeping Request',
+          description: String(args.items || ''),
+          room_number: String(args.room_number || ''),
+          priority: 'normal',
+          status: 'pending',
+          updated_at: new Date().toISOString(),
+        });
 
         if (error || !ticket) throw error || new Error('Insert ticket gagal');
         return NextResponse.json({
@@ -92,37 +114,17 @@ export async function POST(req: Request) {
       }
 
       case 'create_room_order': {
-        const type = args.type === 'spa' ? 'spa' : 'fnb';
-        const supabase = getSupabaseAdmin();
-        const { data: order, error } = await supabase
-          .from('room_orders')
-          .insert({
-            order_code: randCode('ORD'),
-            session_id: sessionId,
-            room_number: String(args.room_number || ''),
-            type,
-            items_json: { summary: String(args.items || '') },
-            total_amount: 0,
-            billed_to_folio: true,
-            status: 'confirmed',
-            updated_at: new Date().toISOString(),
-          })
-          .select('order_code, room_number, type, status')
-          .single();
-
-        if (error || !order) throw error || new Error('Insert order gagal');
-        return NextResponse.json({
-          status: 'success',
-          result: {
-            created: true,
-            order_code: order.order_code,
-            room_number: order.room_number,
-            type: order.type,
-            items: args.items || '',
-            billed_to_folio: true,
-            status: order.status,
+        return NextResponse.json(
+          {
+            status: 'forbidden',
+            result: {
+              created: false,
+              error:
+                'Pembuatan pesanan folio dari chat/voice publik dinonaktifkan hingga verifikasi check-in tamu tersedia. Silakan hubungi Front Desk atau staf hotel.',
+            },
           },
-        });
+          { status: 403 }
+        );
       }
 
       default:

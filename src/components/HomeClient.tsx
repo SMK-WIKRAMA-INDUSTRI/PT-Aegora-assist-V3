@@ -3,76 +3,57 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   ArrowRight,
   Calendar,
   Compass,
-  Globe2,
-  Heart,
   MapPin,
   MessageSquare,
   Minus,
   Plus,
   Search,
   Sparkles,
-  Star,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import PublicNavbar from './PublicNavbar';
 import PublicFooter from './PublicFooter';
-import { useWishlist } from './WishlistContext';
 import { useLanguage } from './LanguageContext';
 import { CURATED_TOURS, DESTINATIONS, type DestinationItem as Destination } from '@/lib/catalog';
 
-const STORIES = [
-  {
-    quoteId:
-      '“Bangun di atas tebing dengan cahaya senja keemasan dan memesan sarapan cukup lewat chat concierge membuat perjalanan kami terasa begitu tenang.”',
-    quoteEn:
-      '“Waking above the cliffs at golden hour and ordering breakfast effortlessly through concierge chat made our journey feel completely serene.”',
-    name: 'Clara & Julian Vance',
-    tripId: 'Suaka Tebing Santorini',
-    tripEn: 'Santorini Cliff Sanctuary',
-    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    quoteId:
-      '“Semua kebutuhan kamar—dari handuk tambahan hingga reservasi spa sore—terproses dalam hitungan detik langsung masuk folio.”',
-    quoteEn:
-      '“Every room request—from extra towels to evening spa bookings—was handled in seconds and billed straight to our folio.”',
-    name: 'Bpk. Hendra Wijaya',
-    tripId: 'Executive Suite Uluwatu',
-    tripEn: 'Uluwatu Executive Suite',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    quoteId:
-      '“Arsitektur bernuansa batu hangat, pelayanan penuh empati, dan pemandangan laut yang membuat waktu seakan melambat.”',
-    quoteEn:
-      '“Warm limestone architecture, deeply thoughtful service, and ocean views that make time slow right down.”',
-    name: 'Nadia Kusuma',
-    tripId: 'Tur Kurasi Amalfi & Raja Ampat',
-    tripEn: 'Amalfi & Raja Ampat Curated Tour',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-  },
-];
+function formatLocalDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function addDays(base: Date, days: number): Date {
+  const next = new Date(base);
+  next.setDate(next.getDate() + days);
+  return next;
+}
 
 export default function HomeClient() {
-  const { isSaved, toggleSave } = useWishlist();
   const { isEn } = useLanguage();
+
+  const today = new Date();
+  const todayStr = formatLocalDate(today);
+  const tomorrowStr = formatLocalDate(addDays(today, 1));
+  const dayAfterTomorrowStr = formatLocalDate(addDays(today, 2));
 
   const [activePopover, setActivePopover] = useState<'dest' | 'dates' | 'travelers' | 'budget' | null>(null);
   const [searchDest, setSearchDest] = useState('');
-  const [checkIn, setCheckIn] = useState('2026-12-12');
-  const [checkOut, setCheckOut] = useState('2026-12-15');
+  const [checkIn, setCheckIn] = useState(tomorrowStr);
+  const [checkOut, setCheckOut] = useState(dayAfterTomorrowStr);
   const [travelers, setTravelers] = useState(2);
   const [budget, setBudget] = useState<'any' | 'essential' | 'signature' | 'luxury'>('any');
 
   const [selectedCategory, setSelectedCategory] = useState<'All' | 'Coastal Cliffs' | 'Island Villas' | 'Heritage'>('All');
   const [activeDestination, setActiveDestination] = useState<Destination | null>(null);
-  const [storyIndex, setStoryIndex] = useState(0);
+
+  const checkInDateObj = checkIn ? new Date(`${checkIn}T00:00:00`) : addDays(today, 1);
+  const minCheckOutStr = formatLocalDate(addDays(checkInDateObj, 1));
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
@@ -473,8 +454,20 @@ export default function HomeClient() {
                         <input
                           id="hero-checkin"
                           type="date"
+                          min={todayStr}
                           value={checkIn}
-                          onChange={(e) => setCheckIn(e.target.value)}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            if (!nextVal || nextVal < todayStr) {
+                              setCheckIn(todayStr);
+                              return;
+                            }
+                            setCheckIn(nextVal);
+                            const nextMinOut = formatLocalDate(addDays(new Date(`${nextVal}T00:00:00`), 1));
+                            if (!checkOut || checkOut <= nextVal) {
+                              setCheckOut(nextMinOut);
+                            }
+                          }}
                           className="w-full h-[52px] px-3 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-sm text-[var(--text)]"
                         />
                       </div>
@@ -485,8 +478,16 @@ export default function HomeClient() {
                         <input
                           id="hero-checkout"
                           type="date"
+                          min={minCheckOutStr}
                           value={checkOut}
-                          onChange={(e) => setCheckOut(e.target.value)}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            if (!nextVal || nextVal < minCheckOutStr) {
+                              setCheckOut(minCheckOutStr);
+                              return;
+                            }
+                            setCheckOut(nextVal);
+                          }}
                           className="w-full h-[52px] px-3 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-sm text-[var(--text)]"
                         />
                       </div>
@@ -552,9 +553,8 @@ export default function HomeClient() {
               )}
             </div>
 
-            {/* Bottom Showcase Rows: 2 Featured Destinations + Statistics & Testimonial */}
+            {/* Bottom Showcase Row: 2 Featured Destinations */}
             <div className="space-y-5">
-              {/* Row 1: 2 Featured Destinations */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
                 {DESTINATIONS.slice(0, 2).map((featured) => (
                   <div
@@ -570,35 +570,13 @@ export default function HomeClient() {
                       <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[var(--surface)]/92 text-[var(--text)] text-[10px] font-semibold uppercase tracking-[0.18em]">
                         {isEn ? 'FEATURED DESTINATION' : 'DESTINASI UNGGULAN'}
                       </span>
-                      <button
-                        type="button"
-                        aria-label={isEn ? `Save ${featured.name}` : `Simpan ${featured.name} ke wishlist`}
-                        onClick={() =>
-                          toggleSave({
-                            id: featured.id,
-                            name: featured.name,
-                            region: featured.country,
-                            rating: featured.rating,
-                            price: featured.price,
-                            image: featured.image,
-                          })
-                        }
-                        className="absolute top-2.5 right-2.5 w-11 h-11 rounded-full bg-[var(--surface)]/92 text-[var(--text)] flex items-center justify-center shadow-xs transition"
-                      >
-                        <Heart
-                          className={`w-4 h-4 ${isSaved(featured.id) ? 'fill-[var(--danger)] text-[var(--danger)]' : ''}`}
-                          strokeWidth={1.5}
-                        />
-                      </button>
                     </div>
 
                     <div className="px-1 flex items-end justify-between gap-3">
                       <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
-                          <Star className="w-3.5 h-3.5 fill-[var(--bronze)] text-[var(--bronze)]" strokeWidth={1.5} />
-                          <span className="font-semibold text-[var(--text)]">{featured.rating}</span>
-                          <span>({isEn ? featured.reviewsEn : featured.reviewsId})</span>
-                        </div>
+                        <p className="text-xs font-medium text-[var(--text-muted)]">
+                          {featured.country} · {isEn ? featured.durationEn : featured.durationId}
+                        </p>
                         <h3 className="font-serif text-[24px] leading-tight font-semibold text-[var(--text)]">
                           {featured.name}
                         </h3>
@@ -618,74 +596,6 @@ export default function HomeClient() {
                     </div>
                   </div>
                 ))}
-              </div>
-
-              {/* Row 2: Statistics + Testimonial */}
-              <div className="bg-[var(--surface)] rounded-[var(--r-md)] p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-4">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {[
-                    { icon: MapPin, num: '250+', label: isEn ? 'Unique Destinations' : 'Destinasi Unik' },
-                    { icon: Users, num: '50K+', label: isEn ? 'Happy Travelers' : 'Tamu Bahagia' },
-                    { icon: Sparkles, num: '1,200+', label: isEn ? 'Curated Experiences' : 'Pengalaman Kurasi' },
-                    { icon: Globe2, num: '95+', label: isEn ? 'Countries' : 'Negara' },
-                  ].map((stat) => {
-                    const SIcon = stat.icon;
-                    return (
-                      <div key={stat.label} className="space-y-1">
-                        <SIcon className="w-4 h-4 text-[var(--bronze)]" strokeWidth={1.5} />
-                        <p className="font-serif text-[28px] leading-none font-semibold text-[var(--text)]">
-                          {stat.num}
-                        </p>
-                        <p className="text-xs text-[var(--text-muted)] leading-snug">{stat.label}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="border-t border-[var(--border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1">
-                      {STORIES.map((st, idx) => (
-                        <img
-                          key={st.name}
-                          src={st.avatar}
-                          alt={st.name}
-                          className={`w-8 h-8 rounded-full object-cover border-2 border-[var(--surface)] ${
-                            idx > 0 ? '-ml-2.5' : ''
-                          }`}
-                        />
-                      ))}
-                      <Link
-                        href="/chat"
-                        aria-label={isEn ? 'Chat with Aegora Concierge' : 'Mulai percakapan dengan Aegora Concierge'}
-                        className="-ml-2 w-8 h-8 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold flex items-center justify-center border-2 border-[var(--surface)]"
-                      >
-                        +
-                      </Link>
-                    </div>
-                    <p className="font-serif italic text-base text-[var(--text)] leading-snug">
-                      {isEn
-                        ? '“Unforgettable golden hour hospitality.”'
-                        : '“Keramahan senja keemasan yang tak terlupakan.”'}
-                    </p>
-                  </div>
-
-                  <div className="shrink-0 space-y-0.5 sm:text-right">
-                    <div className="flex sm:justify-end gap-0.5">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <Star
-                          key={i}
-                          className="w-3.5 h-3.5 fill-[var(--bronze)] text-[var(--bronze)]"
-                          strokeWidth={1.5}
-                        />
-                      ))}
-                    </div>
-                    <p className="text-xs font-semibold text-[var(--text)]">Clara Vance</p>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      {isEn ? 'Santorini Sanctuary' : 'Suaka Santorini'}
-                    </p>
-                  </div>
-                </div>
               </div>
             </div>
           </div>
@@ -761,87 +671,52 @@ export default function HomeClient() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-                {filteredDestinations.map((dest) => {
-                  const saved = isSaved(dest.id);
-                  return (
-                    <article
-                      key={dest.id}
-                      className="bg-[var(--surface)] rounded-[var(--r-md)] p-3 shadow-[var(--shadow-soft)] aegora-card-hover flex flex-col justify-between gap-3"
-                    >
-                      <div className="relative aspect-[4/3] rounded-[var(--r-sm)] overflow-hidden">
-                        <img
-                          src={dest.image}
-                          alt={dest.name}
-                          loading="lazy"
-                          className="w-full h-full object-cover transition duration-300 hover:scale-[1.03]"
-                        />
+                {filteredDestinations.map((dest) => (
+                  <article
+                    key={dest.id}
+                    className="bg-[var(--surface)] rounded-[var(--r-md)] p-3 shadow-[var(--shadow-soft)] aegora-card-hover flex flex-col justify-between gap-3"
+                  >
+                    <div className="relative aspect-[4/3] rounded-[var(--r-sm)] overflow-hidden">
+                      <img
+                        src={dest.image}
+                        alt={dest.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover transition duration-300 hover:scale-[1.03]"
+                      />
+                    </div>
+
+                    <div className="px-1.5 pb-1.5 space-y-2 flex-1 flex flex-col justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                          <span>{dest.country}</span>
+                          <span>{isEn ? dest.durationEn : dest.durationId}</span>
+                        </div>
+                        <h3 className="font-serif text-[22px] leading-snug font-semibold text-[var(--text)]">
+                          {dest.name}
+                        </h3>
+                        <p className="text-sm text-[var(--text-muted)] line-clamp-2">
+                          {isEn ? dest.descriptionEn : dest.descriptionId}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-[var(--text)] leading-snug block">
+                            {isEn ? dest.priceEn : dest.priceId}
+                          </span>
+                        </div>
                         <button
                           type="button"
-                          aria-label={
-                            saved
-                              ? isEn
-                                ? `Remove ${dest.name} from saved`
-                                : `Hapus ${dest.name} dari wishlist`
-                              : isEn
-                                ? `Save ${dest.name}`
-                                : `Simpan ${dest.name} ke wishlist`
-                          }
-                          onClick={() =>
-                            toggleSave({
-                              id: dest.id,
-                              name: dest.name,
-                              region: dest.country,
-                              rating: dest.rating,
-                              price: dest.price,
-                              image: dest.image,
-                            })
-                          }
-                          className="absolute top-2.5 right-2.5 w-11 h-11 rounded-full bg-[var(--surface)]/92 text-[var(--text)] flex items-center justify-center shadow-xs"
+                          aria-label={isEn ? `Details for ${dest.name}` : `Detail ${dest.name}`}
+                          onClick={() => setActiveDestination(dest)}
+                          className="w-11 h-11 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] flex items-center justify-center shrink-0 transition"
                         >
-                          <Heart
-                            className={`w-4 h-4 ${saved ? 'fill-[var(--danger)] text-[var(--danger)]' : ''}`}
-                            strokeWidth={1.5}
-                          />
+                          <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
                         </button>
                       </div>
-
-                      <div className="px-1.5 pb-1.5 space-y-2 flex-1 flex flex-col justify-between">
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                            <span>{dest.country}</span>
-                            <span className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
-                              <Star className="w-3.5 h-3.5 fill-[var(--bronze)] text-[var(--bronze)]" strokeWidth={1.5} />
-                              {dest.rating}
-                            </span>
-                          </div>
-                          <h3 className="font-serif text-[22px] leading-snug font-semibold text-[var(--text)]">
-                            {dest.name}
-                          </h3>
-                          <p className="text-sm text-[var(--text-muted)] line-clamp-2">
-                            {isEn ? dest.descriptionEn : dest.descriptionId}
-                          </p>
-                        </div>
-
-                        <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between">
-                          <div>
-                            <span className="block text-[11px] text-[var(--text-muted)]">
-                              {isEn ? dest.durationEn : dest.durationId}
-                            </span>
-                            <span className="text-sm font-semibold text-[var(--text)]">{dest.price}</span>
-                          </div>
-                          <button
-                            type="button"
-                            aria-label={isEn ? `Details for ${dest.name}` : `Detail ${dest.name}`}
-                            onClick={() => setActiveDestination(dest)}
-                            className="w-11 h-11 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] flex items-center justify-center transition"
-                          >
-                            <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
           </div>
@@ -1112,73 +987,7 @@ export default function HomeClient() {
           </div>
         </section>
 
-        {/* 5. Traveler Stories Carousel */}
-        <section className="py-14 xl:py-24 px-4 md:px-8 xl:px-12">
-          <div className="max-w-[1280px] mx-auto space-y-8">
-            <div className="flex items-end justify-between gap-4">
-              <div className="space-y-2">
-                <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
-                  {isEn ? 'TRAVELER STORIES' : 'KISAH TAMU'}
-                </p>
-                <h2 className="font-serif font-medium text-[30px] md:text-[40px] leading-[1.15] text-[var(--text)]">
-                  {isEn ? (
-                    <>
-                      Words from <span className="italic text-[var(--bronze)]">recent</span> guests
-                    </>
-                  ) : (
-                    <>
-                      Kesan dari <span className="italic text-[var(--bronze)]">tamu</span> terkini
-                    </>
-                  )}
-                </h2>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  aria-label={isEn ? 'Previous story' : 'Testimoni sebelumnya'}
-                  onClick={() => setStoryIndex((i) => (i - 1 + STORIES.length) % STORIES.length)}
-                  className="w-11 h-11 rounded-full bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-center text-[var(--text)]"
-                >
-                  <ArrowLeft className="w-4 h-4" strokeWidth={1.5} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={isEn ? 'Next story' : 'Testimoni berikutnya'}
-                  onClick={() => setStoryIndex((i) => (i + 1) % STORIES.length)}
-                  className="w-11 h-11 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] flex items-center justify-center"
-                >
-                  <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-[var(--surface)] rounded-[var(--r-lg)] p-8 md:p-10 shadow-[var(--shadow-soft)] space-y-5">
-              <div className="flex gap-1">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star key={i} className="w-4 h-4 fill-[var(--bronze)] text-[var(--bronze)]" strokeWidth={1.5} />
-                ))}
-              </div>
-              <p className="font-serif italic text-2xl md:text-3xl leading-snug text-[var(--text)]">
-                {isEn ? STORIES[storyIndex].quoteEn : STORIES[storyIndex].quoteId}
-              </p>
-              <div className="flex items-center gap-3 pt-2">
-                <img
-                  src={STORIES[storyIndex].avatar}
-                  alt={STORIES[storyIndex].name}
-                  className="w-11 h-11 rounded-full object-cover"
-                />
-                <div>
-                  <p className="text-sm font-semibold text-[var(--text)]">{STORIES[storyIndex].name}</p>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {isEn ? STORIES[storyIndex].tripEn : STORIES[storyIndex].tripId}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 6. CTA Band */}
+        {/* 5. CTA Band */}
         <section id="contact" className="scroll-mt-24 pb-16 xl:pb-24 px-4 md:px-8 xl:px-12">
           <div className="max-w-[1280px] mx-auto">
             <div className="relative rounded-[var(--r-lg)] overflow-hidden shadow-[var(--shadow-float)] p-8 md:p-14 min-h-[340px] flex items-center">
@@ -1262,7 +1071,9 @@ export default function HomeClient() {
                   </span>
                   <h3 className="font-serif text-3xl font-semibold text-[var(--text)]">{activeDestination.name}</h3>
                 </div>
-                <span className="font-serif text-xl font-semibold text-[var(--text)]">{activeDestination.price}</span>
+                <span className="font-serif text-base font-semibold text-[var(--text)] text-right max-w-[220px]">
+                  {isEn ? activeDestination.priceEn : activeDestination.priceId}
+                </span>
               </div>
               <p className="text-sm text-[var(--text-muted)] leading-relaxed">
                 {isEn ? activeDestination.descriptionEn : activeDestination.descriptionId}

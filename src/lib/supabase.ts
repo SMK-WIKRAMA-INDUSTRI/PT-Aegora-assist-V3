@@ -1,11 +1,13 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { getDatabaseConfig } from './env';
 
 const globalForSupabase = globalThis as unknown as {
   supabaseAdmin: SupabaseClient | undefined;
 };
 
 function getSupabaseUrl(): string {
-  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
+  const { supabaseUrl } = getDatabaseConfig();
+  const url = (supabaseUrl || process.env.SUPABASE_URL || '').trim();
   if (!url) {
     throw new Error('NEXT_PUBLIC_SUPABASE_URL belum diisi di .env');
   }
@@ -13,8 +15,9 @@ function getSupabaseUrl(): string {
 }
 
 function getSupabaseServerKey(): string {
+  const { supabaseServiceRoleKey } = getDatabaseConfig();
   const key = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    supabaseServiceRoleKey ||
     process.env.SUPABASE_SECRET_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||

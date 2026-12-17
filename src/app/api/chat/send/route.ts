@@ -3,9 +3,15 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { getSessionUser } from '@/lib/auth';
 import { generateChatResponse } from '@/lib/netraChat';
 import { getBookingsForUser, serializeBooking } from '@/lib/bookings';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
 
 export async function POST(req: Request) {
   try {
+    const rate = checkRateLimit(req, 'chat:send', 20, 60_000);
+    if (!rate.allowed) {
+      return rateLimitExceededResponse(rate.resetAt);
+    }
+
     const body = await req.json();
     const message = String(body.message || '').trim();
     const locale = body.locale === 'en' ? 'en' : 'id';
@@ -21,7 +27,7 @@ export async function POST(req: Request) {
 
     const { data: existingConv, error: convFindErr } = await supabase
       .from('conversations')
-      .select('id, user_id, session_id, title')
+      .select('id, user_id, session_id, title, human_takeover')
       .eq('session_id', sessionId)
       .maybeSingle();
 
@@ -30,15 +36,17 @@ export async function POST(req: Request) {
     let conversation = existingConv;
 
     if (!conversation) {
+      const hotelId = Number(body.hotel_id) > 0 ? Number(body.hotel_id) : 1;
       const { data: createdConv, error: convCreateErr } = await supabase
         .from('conversations')
         .insert({
+          hotel_id: hotelId,
           session_id: sessionId,
           title: message.slice(0, 40),
           user_id: user?.id ?? null,
           updated_at: nowIso,
         })
-        .select('id, user_id, session_id, title')
+        .select('id, user_id, session_id, title, human_takeover')
         .single();
       if (convCreateErr || !createdConv) throw convCreateErr || new Error('Gagal membuat percakapan');
       conversation = createdConv;
@@ -47,7 +55,7 @@ export async function POST(req: Request) {
         .from('conversations')
         .update({ user_id: user.id, updated_at: nowIso })
         .eq('id', conversation.id)
-        .select('id, user_id, session_id, title')
+        .select('id, user_id, session_id, title, human_takeover')
         .single();
       if (updatedConv) conversation = updatedConv;
     }
@@ -64,6 +72,39 @@ export async function POST(req: Request) {
       .single();
 
     if (userMsgErr || !userMessage) throw userMsgErr || new Error('Gagal menyimpan pesan user');
+
+    if (conversation.human_takeover) {
+      await supabase.from('conversations').update({ updated_at: new Date().toISOString() }).eq('id', conversation.id);
+      const formatTime = (d: Date) =>
+        d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
+      return NextResponse.json({
+        status: 'success',
+        data: {
+          conversation_id: conversation.id,
+          session_id: conversation.session_id,
+          locale,
+          human_takeover: true,
+          user_message: {
+            id: userMessage.id,
+            role: 'user',
+            content: userMessage.content,
+            time: formatTime(new Date(userMessage.created_at)),
+          },
+          assistant_message: {
+            id: `human_${Date.now()}`,
+            role: 'assistant',
+            content:
+              locale === 'en'
+                ? 'Your message has been delivered to our hotel staff on duty. A team member will reply shortly.'
+                : 'Pesan Anda telah diteruskan langsung ke staf hotel yang bertugas. Tim kami akan segera membalas.',
+            facility: null,
+            special_action: { type: 'human_takeover_active' },
+            time: formatTime(new Date()),
+            source: 'human_staff',
+          },
+        },
+      });
+    }
 
     const { data: recentMessages } = await supabase
       .from('messages')

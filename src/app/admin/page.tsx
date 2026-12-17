@@ -1,36 +1,44 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Bell, CalendarCheck, LogOut, Utensils } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bell,
+  Bot,
+  CalendarDays,
+  CheckCircle2,
+  ClipboardList,
+  Laptop,
+  Lock,
+  LogOut,
+  MessageSquare,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  UserCheck,
+  Utensils,
+} from 'lucide-react';
 import { useAuth } from '@/components/AuthContext';
+import { useLanguage } from '@/components/LanguageContext';
 
-interface Ticket {
+interface TaskItem {
   id: number;
-  ticketCode: string;
+  taskCode: string;
+  department: string;
+  title: string;
+  description: string;
   roomNumber: string | null;
-  items: string;
-  status: string;
-}
-
-interface Escalation {
-  id: number;
-  roomNumber: string | null;
-  guestMessage: string;
   priority: string;
   status: string;
+  claimedByDeviceId: number | null;
+  completedByDeviceId: number | null;
+  createdAt: string;
 }
 
-interface Order {
-  id: number;
-  orderCode: string;
-  roomNumber: string | null;
-  type: string;
-  status: string;
-}
-
-interface Booking {
+interface BookingItem {
   id: number;
   bookingCode: string;
   guestName: string;
@@ -38,88 +46,294 @@ interface Booking {
   status: string;
 }
 
+interface OrderItem {
+  id: number;
+  orderCode: string;
+  roomNumber: string | null;
+  type: string;
+  status: string;
+}
+
+interface DeviceItem {
+  id: number;
+  name: string;
+  department: string;
+  isPrimary: boolean;
+  isApproved: boolean;
+  lastActiveAt: string;
+  revokedAt: string | null;
+}
+
+interface ConversationItem {
+  id: number;
+  sessionId: string;
+  title: string;
+  humanTakeover: boolean;
+  takenOverByDeviceId: number | null;
+  updatedAt: string;
+  messages: { id: number; role: string; content: string; created_at: string }[];
+}
+
+type DashboardTab =
+  | 'overview'
+  | 'bookings'
+  | 'housekeeping'
+  | 'spa'
+  | 'restaurant'
+  | 'complaints'
+  | 'guest_chat'
+  | 'devices'
+  | 'finance';
+
+function playDepartmentChime(isComplaint = false) {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isComplaint ? 'sawtooth' : 'sine';
+    osc.frequency.setValueAtTime(isComplaint ? 880 : 660, ctx.currentTime);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.45);
+  } catch {
+    // Browser audio autoplay blocked before user interaction
+  }
+}
+
 export default function AdminDashboardPage() {
   const router = useRouter();
   const { logout } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [escalations, setEscalations] = useState<Escalation[]>([]);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [aiPersona, setAiPersona] = useState('jakarta_business');
-  const [msg, setMsg] = useState('');
+  const { isEn } = useLanguage();
 
-  const loadData = useCallback(async () => {
-    const res = await fetch('/api/admin');
-    if (res.status === 403 || res.status === 401) {
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
+  const initializedDeptTab = useRef(false);
+  const prevPendingIds = useRef<Set<number>>(new Set());
+
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [counters, setCounters] = useState<Record<string, number>>({});
+  const [bookings, setBookings] = useState<BookingItem[]>([]);
+  const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [devices, setDevices] = useState<DeviceItem[]>([]);
+  const [currentDevice, setCurrentDevice] = useState<{ id: number; name: string; department: string; isPrimary: boolean } | null>(null);
+  const [sensitiveUnlocked, setSensitiveUnlocked] = useState(false);
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [selectedConvId, setSelectedConvId] = useState<number | null>(null);
+  const [staffReply, setStaffReply] = useState('');
+  const [aiPersona, setAiPersona] = useState('jakarta_business');
+  const [banner, setBanner] = useState('');
+
+  // Step-up verification state
+  const [stepUpRequested, setStepUpRequested] = useState(false);
+  const [stepUpCode, setStepUpCode] = useState('');
+  const [maskedContact, setMaskedContact] = useState('');
+
+  const loadAll = useCallback(async () => {
+    const [tasksRes, bookingsRes, settingsRes, devicesRes, convsRes] = await Promise.all([
+      fetch('/api/partner/tasks'),
+      fetch('/api/partner/bookings'),
+      fetch('/api/partner/settings'),
+      fetch('/api/partner/devices'),
+      fetch('/api/partner/conversations'),
+    ]);
+
+    if (tasksRes.status === 401 || tasksRes.status === 403 || bookingsRes.status === 401 || bookingsRes.status === 403) {
       router.push('/login');
       return;
     }
-    const json = await res.json();
-    if (json?.data) {
-      setTickets(json.data.tickets || []);
-      setEscalations(json.data.escalations || []);
-      setOrders(json.data.orders || []);
-      setBookings(json.data.bookings || []);
-      setAiPersona(json.data.aiPersona || 'jakarta_business');
+
+    const [tasksJson, bookingsJson, settingsJson, devicesJson, convsJson] = await Promise.all([
+      tasksRes.json(),
+      bookingsRes.json(),
+      settingsRes.json(),
+      devicesRes.json(),
+      convsRes.json(),
+    ]);
+
+    const nextTasks: TaskItem[] = tasksJson?.tasks || [];
+    const dev = devicesJson?.currentDevice || null;
+    const devDept = dev?.department || 'overview';
+
+    // Default each device to its assigned department tab once on load
+    if (!initializedDeptTab.current && devDept) {
+      initializedDeptTab.current = true;
+      setActiveTab(devDept as DashboardTab);
     }
+
+    // Play department-specific chime (Complaints alert ALL devices)
+    const pendingNow = nextTasks.filter((t) => t.status === 'pending');
+    if (prevPendingIds.current.size > 0) {
+      const newlyArrived = pendingNow.filter((t) => !prevPendingIds.current.has(t.id));
+      for (const nt of newlyArrived) {
+        if (nt.department === 'complaints') {
+          playDepartmentChime(true);
+          break;
+        }
+        if (devDept === 'overview' || nt.department === devDept) {
+          playDepartmentChime(false);
+          break;
+        }
+      }
+    }
+    prevPendingIds.current = new Set(pendingNow.map((t) => t.id));
+
+    setTasks(nextTasks);
+    setCounters(tasksJson?.counters || {});
+    setBookings(bookingsJson?.bookings || []);
+    setAiPersona(settingsJson?.aiPersona || 'jakarta_business');
+    setDevices(devicesJson?.devices || []);
+    setCurrentDevice(dev);
+    setSensitiveUnlocked(Boolean(devicesJson?.sensitiveUnlocked));
+    setConversations(convsJson?.conversations || []);
+
+    if (devicesJson?.sensitiveUnlocked) {
+      const ordRes = await fetch('/api/partner/orders');
+      if (ordRes.ok) {
+        const ordJson = await ordRes.json();
+        setOrders(ordJson?.orders || []);
+      }
+    }
+
     setLoading(false);
   }, [router]);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
-      void loadData();
+      void loadAll();
     });
-    return () => cancelAnimationFrame(raf);
-  }, [loadData]);
+    const timer = setInterval(() => {
+      void loadAll();
+    }, 15_000);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearInterval(timer);
+    };
+  }, [loadAll]);
+
+  const handleTaskAction = async (id: number, action: 'claim' | 'in_progress' | 'complete') => {
+    const res = await fetch('/api/partner/tasks', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, action }),
+    });
+    if (res.ok) {
+      void loadAll();
+    }
+  };
+
+  const handleToggleTakeover = async (conversationId: number, action: 'takeover' | 'handback') => {
+    const res = await fetch('/api/partner/conversations', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId, action }),
+    });
+    if (res.ok) {
+      setBanner(action === 'takeover' ? 'Human takeover active. AI paused for this chat.' : 'Chat handed back to AI.');
+      void loadAll();
+    }
+  };
+
+  const handleSendStaffReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedConvId || !staffReply.trim()) return;
+    const res = await fetch('/api/partner/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: selectedConvId, content: staffReply }),
+    });
+    if (res.ok) {
+      setStaffReply('');
+      void loadAll();
+    }
+  };
+
+  const handleUpdateDevice = async (id: number, payload: Record<string, unknown>) => {
+    const res = await fetch(`/api/partner/devices/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setBanner(data.error || 'Failed to update device.');
+      return;
+    }
+    setBanner('Device updated.');
+    void loadAll();
+  };
+
+  const handleRequestStepUp = async () => {
+    const res = await fetch('/api/partner/devices/step-up', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'request' }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setStepUpRequested(true);
+      setMaskedContact(data.maskedContact || '');
+    }
+  };
+
+  const handleVerifyStepUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/partner/devices/step-up', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify', code: stepUpCode }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setSensitiveUnlocked(true);
+      setStepUpRequested(false);
+      setStepUpCode('');
+      setBanner('Sensitive menus unlocked for 30 minutes on this device.');
+      void loadAll();
+    } else {
+      setBanner(data.error || 'Invalid code.');
+    }
+  };
 
   const updatePersona = async (persona: string) => {
     setAiPersona(persona);
-    await fetch('/api/admin', {
-      method: 'POST',
+    await fetch('/api/partner/settings', {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'update_persona', aiPersona: persona }),
+      body: JSON.stringify({ aiPersona: persona }),
     });
-    setMsg('Gaya bahasa AI Concierge diperbarui.');
-  };
-
-  const updateTicketStatus = async (id: number, status: string) => {
-    await fetch('/api/admin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'update_ticket', id, status }),
-    });
-    void loadData();
-  };
-
-  const updateEscalationStatus = async (id: number, status: string) => {
-    await fetch('/api/admin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'update_escalation', id, status }),
-    });
-    void loadData();
-  };
-
-  const handleLogout = async () => {
-    await logout();
-    router.push('/');
-    router.refresh();
+    setBanner('AI Concierge persona updated.');
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[var(--canvas)] p-8">
-        <div className="max-w-[1280px] mx-auto space-y-6 animate-pulse">
-          <div className="h-20 rounded-[var(--r-lg)] bg-[var(--sand)]" />
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="h-64 rounded-[var(--r-md)] bg-[var(--sand)]" />
-            <div className="h-64 rounded-[var(--r-md)] bg-[var(--sand)]" />
-          </div>
-        </div>
+      <div className="min-h-screen bg-[var(--canvas)] flex items-center justify-center text-sm text-[var(--text-muted)]">
+        {isEn ? 'Loading Operations Dashboard...' : 'Memuat Dasbor Operasional...'}
       </div>
     );
   }
+
+  const selectedConv = conversations.find((c) => c.id === selectedConvId) || conversations[0] || null;
+  const visibleTasks =
+    activeTab === 'overview'
+      ? tasks
+      : tasks.filter((t) => t.department === activeTab);
+
+  const tabs: { key: DashboardTab; label: string; count?: number; icon: typeof ClipboardList }[] = [
+    { key: 'overview', label: 'Overview', count: counters.overview, icon: ClipboardList },
+    { key: 'bookings', label: 'Bookings', count: counters.bookings, icon: CalendarDays },
+    { key: 'housekeeping', label: 'Housekeeping', count: counters.housekeeping, icon: Bell },
+    { key: 'spa', label: 'Spa', count: counters.spa, icon: Sparkles },
+    { key: 'restaurant', label: 'Restaurant', count: counters.restaurant, icon: Utensils },
+    { key: 'complaints', label: 'Complaints', count: counters.complaints, icon: AlertTriangle },
+    { key: 'guest_chat', label: 'Guest Chat', count: conversations.length, icon: MessageSquare },
+    { key: 'finance', label: 'Finance', icon: Lock },
+    { key: 'devices', label: 'Devices', count: devices.filter((d) => !d.revokedAt).length, icon: Laptop },
+  ];
 
   return (
     <div className="min-h-screen bg-[var(--canvas)] flex flex-col">
@@ -129,217 +343,375 @@ export default function AdminDashboardPage() {
             <span className="h-10 w-14 rounded-[var(--r-sm)] bg-[#2A040B] border border-[var(--border)] overflow-hidden flex items-center justify-center shrink-0">
               <img src="/images/aegora-logo.jpg" alt="Aegora Logo" className="w-full h-full object-contain" />
             </span>
-            <span className="w-px h-6 bg-[var(--border)]" />
             <div>
-              <h1 className="font-serif text-xl font-medium text-[var(--text)]">Aegora Operations</h1>
-              <p className="text-[11px] uppercase tracking-[0.2em] text-[var(--bronze)] font-semibold">
-                Duty Manager &amp; Staff Console
+              <h1 className="font-serif text-xl font-medium text-[var(--text)]">Aegora Partner</h1>
+              <p className="text-[11px] uppercase tracking-[0.18em] text-[var(--bronze)] font-semibold">
+                {currentDevice
+                  ? `${currentDevice.name} · ${currentDevice.isPrimary ? 'PRIMARY' : currentDevice.department.toUpperCase()}`
+                  : 'Operations Console'}
               </p>
             </div>
           </Link>
 
           <div className="flex items-center gap-2.5">
-            <Link
-              href="/chat"
-              className="h-11 px-5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-sm font-semibold text-[var(--text)] inline-flex items-center"
-            >
-              Chat Concierge
-            </Link>
+            {sensitiveUnlocked ? (
+              <Link
+                href="/partner"
+                className="h-10 px-4 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] inline-flex items-center"
+              >
+                PDF, Rooms &amp; AI
+              </Link>
+            ) : (
+              <span className="h-10 px-4 rounded-full bg-[var(--sand)] text-xs font-semibold text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Primary Required for PDF/Rooms</span>
+              </span>
+            )}
             <button
               type="button"
-              onClick={handleLogout}
-              className="h-11 px-5 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center gap-2"
+              onClick={async () => {
+                await logout();
+                router.push('/');
+              }}
+              className="h-10 px-4 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-2"
             >
-              <LogOut className="w-4 h-4" strokeWidth={1.5} />
-              <span>Keluar</span>
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Sign Out' : 'Keluar'}</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main id="main-content" className="max-w-[1280px] w-full mx-auto px-4 sm:px-8 py-10 space-y-8">
-        <div className="space-y-1">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
-            HOSPITALITY COMMAND
-          </p>
-          <h2 className="font-serif text-[36px] md:text-[44px] leading-[1.1] font-medium text-[var(--text)]">
-            Live Operations <span className="italic text-[var(--bronze)]">Overview</span>
-          </h2>
-        </div>
-
-        {msg && (
-          <div className="rounded-[var(--r-md)] bg-[var(--surface)] border border-[var(--success)]/40 text-[var(--success)] px-4 py-3 text-sm font-semibold">
-            {msg}
+      <main className="max-w-[1280px] w-full mx-auto px-4 sm:px-8 py-8 space-y-6">
+        {banner && (
+          <div className="rounded-[var(--r-md)] bg-[var(--surface)] border border-[var(--bronze)]/50 px-4 py-3 text-sm text-[var(--text)]">
+            {banner}
           </div>
         )}
 
-        {/* AI Persona Switcher */}
-        <section className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-lg)] p-6 shadow-[var(--shadow-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">Kepribadian AI Concierge</h3>
-            <p className="text-sm text-[var(--text-muted)]">
-              Atur gaya bahasa sapaan AI untuk seluruh tamu hotel secara real-time.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {[
-              { id: 'jakarta_business', label: 'Jakarta Luxury Business' },
-              { id: 'bali_resort', label: 'Bali Resort Hangat' },
-              { id: 'luxury_heritage', label: 'Luxury Heritage' },
-            ].map((p) => (
+        {/* Department Tabs with Pending Counters */}
+        <div className="flex flex-wrap gap-2">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            return (
               <button
-                key={p.id}
+                key={t.key}
                 type="button"
-                onClick={() => updatePersona(p.id)}
-                className={`h-11 px-5 rounded-full text-sm font-semibold transition border ${
-                  aiPersona === p.id
+                onClick={() => setActiveTab(t.key)}
+                className={`h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 border transition ${
+                  activeTab === t.key
                     ? 'bg-[var(--ink)] text-[var(--text-inverse)] border-[var(--ink)]'
-                    : 'bg-[var(--canvas)] border-[var(--border)] text-[var(--text)] hover:border-[var(--border-strong)]'
+                    : 'bg-[var(--surface)] text-[var(--text)] border-[var(--border)]'
                 }`}
               >
-                {p.label}
+                <Icon className="w-3.5 h-3.5" />
+                <span>{t.label}</span>
+                {typeof t.count === 'number' && t.count > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bronze)] text-white text-[10px]">{t.count}</span>
+                )}
               </button>
-            ))}
-          </div>
-        </section>
+            );
+          })}
+        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Urgent Escalations */}
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-6 shadow-[var(--shadow-soft)] space-y-4">
-            <div className="flex items-center gap-2.5">
-              <AlertTriangle className="w-5 h-5 text-[var(--danger)]" strokeWidth={1.5} />
-              <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">
-                Eskalasi Darurat &amp; Komplain ({escalations.length})
-              </h3>
-            </div>
-            <div className="space-y-3 text-sm">
-              {escalations.length === 0 ? (
-                <p className="text-[var(--text-muted)]">Belum ada eskalasi komplain.</p>
-              ) : (
-                escalations.map((e) => (
-                  <div
-                    key={e.id}
-                    className="p-4 rounded-[var(--r-sm)] bg-[var(--canvas)] border border-[var(--border)] flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-[var(--text)]">
-                        Kamar {e.roomNumber || '-'} · Prioritas: {e.priority}
-                      </p>
-                      <p className="text-[var(--text-muted)] truncate">{e.guestMessage}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => updateEscalationStatus(e.id, e.status === 'resolved' ? 'open' : 'resolved')}
-                      className={`h-10 px-4 rounded-full text-xs font-semibold shrink-0 transition ${
-                        e.status === 'resolved'
-                          ? 'bg-[var(--success)]/15 text-[var(--success)]'
-                          : 'bg-[var(--ink)] text-[var(--text-inverse)]'
-                      }`}
-                    >
-                      {e.status === 'resolved' ? 'Selesai' : 'Tandai Selesai'}
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+        {/* OVERVIEW / DEPARTMENT TASK BOARD */}
+        {['overview', 'housekeeping', 'spa', 'restaurant', 'complaints'].includes(activeTab) && (
+          <div className="space-y-4">
+            {activeTab === 'overview' && (
+              <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--bronze)]">
+                  AI Concierge Persona
+                </span>
+                <select
+                  value={aiPersona}
+                  onChange={(e) => void updatePersona(e.target.value)}
+                  className="h-9 px-3 rounded-full bg-[var(--canvas)] border border-[var(--border-strong)] text-xs font-semibold"
+                >
+                  <option value="jakarta_business">Jakarta Business</option>
+                  <option value="bali_warm">Bali Warm Hospitality</option>
+                  <option value="mediterranean_luxury">Mediterranean Luxury</option>
+                </select>
+              </div>
+            )}
 
-          {/* Housekeeping Tickets */}
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-6 shadow-[var(--shadow-soft)] space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Bell className="w-5 h-5 text-[var(--bronze)]" strokeWidth={1.5} />
-              <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">
-                Tiket Housekeeping ({tickets.length})
-              </h3>
-            </div>
-            <div className="space-y-3 text-sm">
-              {tickets.length === 0 ? (
-                <p className="text-[var(--text-muted)]">Belum ada tiket housekeeping.</p>
-              ) : (
-                tickets.map((t) => (
+            {visibleTasks.length === 0 ? (
+              <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-8 text-center text-sm text-[var(--text-muted)]">
+                No tasks in this department.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {visibleTasks.map((t) => (
                   <div
                     key={t.id}
-                    className="p-4 rounded-[var(--r-sm)] bg-[var(--canvas)] border border-[var(--border)] flex items-center justify-between gap-3"
+                    className={`bg-[var(--surface)] border rounded-[var(--r-md)] p-5 space-y-3 ${
+                      t.department === 'complaints' ? 'border-[var(--danger)]/50' : 'border-[var(--border)]'
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-[var(--text)]">
-                        {t.ticketCode} · Kamar {t.roomNumber || '-'}
-                      </p>
-                      <p className="text-[var(--text-muted)] truncate">{t.items}</p>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--bronze)]">
+                          {t.taskCode} · {t.department} · Room {t.roomNumber || '-'}
+                        </p>
+                        <h3 className="font-serif text-xl font-semibold text-[var(--text)]">{t.title}</h3>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-[var(--canvas)] border text-[11px] font-semibold">
+                        {t.status}
+                      </span>
                     </div>
+                    <p className="text-sm text-[var(--text-muted)]">{t.description}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]">
+                      {t.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleTaskAction(t.id, 'claim')}
+                          className="h-8 px-3.5 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold"
+                        >
+                          Claim
+                        </button>
+                      )}
+                      {(t.status === 'pending' || t.status === 'claimed') && (
+                        <button
+                          type="button"
+                          onClick={() => void handleTaskAction(t.id, 'in_progress')}
+                          className="h-8 px-3.5 rounded-full border border-[var(--border-strong)] text-xs font-semibold"
+                        >
+                          In Progress
+                        </button>
+                      )}
+                      {t.status !== 'completed' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleTaskAction(t.id, 'complete')}
+                          className="h-8 px-3.5 rounded-full bg-[var(--success)] text-white text-xs font-semibold inline-flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Complete</span>
+                        </button>
+                      )}
+                      {t.claimedByDeviceId && (
+                        <span className="text-[11px] text-[var(--text-muted)] ml-auto">
+                          Device #{t.claimedByDeviceId}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* BOOKINGS TAB */}
+        {activeTab === 'bookings' && (
+          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)]">
+            {bookings.map((b) => (
+              <div key={b.id} className="p-4 flex items-center justify-between gap-4 text-sm">
+                <div>
+                  <p className="font-semibold text-[var(--text)]">
+                    {b.bookingCode} · {b.guestName}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)]">{b.roomType}</p>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-[var(--canvas)] border text-xs font-semibold">{b.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* GUEST CHAT TAKEOVER TAB */}
+        {activeTab === 'guest_chat' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)] max-h-[540px] overflow-y-auto">
+              {conversations.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedConvId(c.id)}
+                  className={`w-full text-left p-4 space-y-1 transition ${
+                    selectedConv?.id === c.id ? 'bg-[var(--sand)]/60' : 'hover:bg-[var(--canvas)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-[var(--text)] truncate">{c.title}</span>
+                    {c.humanTakeover && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--bronze)] text-white text-[10px]">HUMAN</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] truncate">{c.sessionId}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="lg:col-span-2 bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-5 flex flex-col justify-between min-h-[460px]">
+              {!selectedConv ? (
+                <p className="text-sm text-[var(--text-muted)]">Select a guest conversation.</p>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
+                    <div>
+                      <h3 className="font-serif text-xl font-semibold">{selectedConv.title}</h3>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {selectedConv.humanTakeover ? 'Handled by Staff' : 'Handled by AI Concierge'}
+                      </p>
+                    </div>
+                    {selectedConv.humanTakeover ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleTakeover(selectedConv.id, 'handback')}
+                        className="h-9 px-4 rounded-full border border-[var(--border-strong)] text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Bot className="w-3.5 h-3.5" />
+                        <span>Hand back to AI</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleTakeover(selectedConv.id, 'takeover')}
+                        className="h-9 px-4 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>Take over Chat</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex-1 py-4 space-y-2 max-h-[300px] overflow-y-auto">
+                    {selectedConv.messages.map((m) => (
+                      <div
+                        key={m.id}
+                        className={`p-3 rounded-[var(--r-sm)] text-xs max-w-[80%] ${
+                          m.role === 'user'
+                            ? 'bg-[var(--canvas)] border border-[var(--border)]'
+                            : 'bg-[var(--sand)]/60 ml-auto'
+                        }`}
+                      >
+                        <span className="font-semibold uppercase block text-[10px] text-[var(--bronze)]">{m.role}</span>
+                        <span>{m.content}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={handleSendStaffReply} className="pt-3 border-t border-[var(--border)] flex gap-2">
+                    <input
+                      value={staffReply}
+                      onChange={(e) => setStaffReply(e.target.value)}
+                      placeholder="Reply directly as hotel staff..."
+                      className="flex-1 h-10 px-4 rounded-full bg-[var(--canvas)] border border-[var(--border-strong)] text-xs"
+                    />
                     <button
-                      type="button"
-                      onClick={() => updateTicketStatus(t.id, t.status === 'completed' ? 'pending' : 'completed')}
-                      className={`h-10 px-4 rounded-full text-xs font-semibold shrink-0 transition ${
-                        t.status === 'completed'
-                          ? 'bg-[var(--success)]/15 text-[var(--success)]'
-                          : 'bg-[var(--ink)] text-[var(--text-inverse)]'
-                      }`}
+                      type="submit"
+                      className="h-10 px-4 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-1.5"
                     >
-                      {t.status === 'completed' ? 'Diantar' : 'Selesaikan'}
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send</span>
                     </button>
-                  </div>
-                ))
+                  </form>
+                </>
               )}
             </div>
           </div>
+        )}
 
-          {/* F&B & Spa Orders */}
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-6 shadow-[var(--shadow-soft)] space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Utensils className="w-5 h-5 text-[var(--bronze)]" strokeWidth={1.5} />
-              <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">
-                Pesanan F&amp;B &amp; Spa Folio ({orders.length})
-              </h3>
-            </div>
-            <div className="space-y-3 text-sm">
-              {orders.length === 0 ? (
-                <p className="text-[var(--text-muted)]">Belum ada pesanan kamar.</p>
-              ) : (
-                orders.map((o) => (
-                  <div
-                    key={o.id}
-                    className="p-4 rounded-[var(--r-sm)] bg-[var(--canvas)] border border-[var(--border)]"
-                  >
-                    <p className="font-semibold text-[var(--text)]">
-                      {o.orderCode} · {o.type.toUpperCase()} · Kamar {o.roomNumber || '-'}
-                    </p>
-                    <p className="text-[var(--text-muted)]">Status: {o.status} (Tagihan Folio)</p>
-                  </div>
-                ))
-              )}
-            </div>
+        {/* SENSITIVE MENU: FINANCE & DEVICES */}
+        {(activeTab === 'finance' || activeTab === 'devices') && !sensitiveUnlocked && (
+          <div className="bg-[var(--surface)] border border-[var(--danger)]/40 rounded-[var(--r-lg)] p-8 max-w-lg mx-auto text-center space-y-4">
+            <ShieldAlert className="w-10 h-10 text-[var(--danger)] mx-auto" />
+            <h2 className="font-serif text-2xl font-semibold">Primary Device Required</h2>
+            <p className="text-sm text-[var(--text-muted)]">
+              Finance, Device Management, PDF Context, and Rooms &amp; Rates are restricted to the Primary Device. Verify with a 6-digit code sent to the hotel&apos;s official contact to unlock temporarily.
+            </p>
+            {!stepUpRequested ? (
+              <button
+                type="button"
+                onClick={handleRequestStepUp}
+                className="h-11 px-6 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold"
+              >
+                Send Verification Code
+              </button>
+            ) : (
+              <form onSubmit={handleVerifyStepUp} className="space-y-3">
+                <p className="text-xs text-[var(--bronze)]">Code sent to {maskedContact}</p>
+                <input
+                  required
+                  value={stepUpCode}
+                  onChange={(e) => setStepUpCode(e.target.value)}
+                  placeholder="Enter 6-digit code"
+                  className="w-full h-11 px-4 rounded-[var(--r-sm)] bg-[var(--canvas)] border text-center text-sm"
+                />
+                <button
+                  type="submit"
+                  className="h-10 px-6 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold"
+                >
+                  Unlock Sensitive Menus
+                </button>
+              </form>
+            )}
           </div>
+        )}
 
-          {/* Guest Bookings */}
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-6 shadow-[var(--shadow-soft)] space-y-4">
-            <div className="flex items-center gap-2.5">
-              <CalendarCheck className="w-5 h-5 text-[var(--bronze)]" strokeWidth={1.5} />
-              <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">
-                Reservasi Kamar ({bookings.length})
-              </h3>
-            </div>
-            <div className="space-y-3 text-sm">
-              {bookings.length === 0 ? (
-                <p className="text-[var(--text-muted)]">Belum ada reservasi masuk.</p>
-              ) : (
-                bookings.map((b) => (
-                  <div
-                    key={b.id}
-                    className="p-4 rounded-[var(--r-sm)] bg-[var(--canvas)] border border-[var(--border)]"
-                  >
-                    <p className="font-semibold text-[var(--text)]">
-                      {b.bookingCode} · {b.guestName}
-                    </p>
-                    <p className="text-[var(--text-muted)]">
-                      {b.roomType} · Status: {b.status}
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
+        {activeTab === 'finance' && sensitiveUnlocked && (
+          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)]">
+            {orders.length === 0 ? (
+              <div className="p-6 text-sm text-[var(--text-muted)]">No folio orders recorded yet.</div>
+            ) : (
+              orders.map((o) => (
+                <div key={o.id} className="p-4 flex items-center justify-between text-sm">
+                  <span>
+                    {o.orderCode} · Room {o.roomNumber || '-'} ({o.type})
+                  </span>
+                  <span className="font-semibold">{o.status}</span>
+                </div>
+              ))
+            )}
           </div>
-        </div>
+        )}
+
+        {activeTab === 'devices' && sensitiveUnlocked && (
+          <div className="space-y-3">
+            {devices.map((d) => (
+              <div
+                key={d.id}
+                className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-[var(--text)]">
+                    {d.name} {d.isPrimary ? '(PRIMARY)' : ''} {d.revokedAt ? '(REVOKED)' : ''}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    ID #{d.id} · Last active: {new Date(d.lastActiveAt).toLocaleString()}
+                  </p>
+                </div>
+                {!d.revokedAt && (
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={d.department}
+                      onChange={(e) => void handleUpdateDevice(d.id, { department: e.target.value })}
+                      className="h-9 px-3 rounded-full bg-[var(--canvas)] border text-xs font-semibold"
+                    >
+                      <option value="overview">Overview</option>
+                      <option value="bookings">Bookings</option>
+                      <option value="housekeeping">Housekeeping</option>
+                      <option value="spa">Spa</option>
+                      <option value="restaurant">Restaurant</option>
+                      <option value="complaints">Complaints</option>
+                      <option value="guest_chat">Guest Chat</option>
+                    </select>
+                    {!d.isPrimary && (
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateDevice(d.id, { action: 'revoke' })}
+                        className="h-9 px-3 rounded-full border border-[var(--danger)] text-[var(--danger)] text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Revoke</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </main>
     </div>
   );

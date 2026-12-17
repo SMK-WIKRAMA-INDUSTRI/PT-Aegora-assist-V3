@@ -1,11 +1,49 @@
--- Aegora Assist PostgreSQL Schema for Supabase
+-- Aegora Assist Multi-Tenant PostgreSQL Schema for Supabase (Level 3)
 -- Run this in Supabase SQL Editor for a fresh project.
+
+CREATE TABLE IF NOT EXISTS destinations (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  country TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Coastal Cliffs',
+  description TEXT,
+  description_en TEXT,
+  image_url TEXT,
+  center_lat DOUBLE PRECISION NOT NULL,
+  center_lng DOUBLE PRECISION NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hotels (
+  id SERIAL PRIMARY KEY,
+  destination_id INTEGER NOT NULL REFERENCES destinations(id) ON DELETE RESTRICT,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'active',
+  commission_percent NUMERIC(5, 2) NOT NULL DEFAULT 10.00,
+  midtrans_merchant_id TEXT,
+  lat DOUBLE PRECISION,
+  lng DOUBLE PRECISION,
+  contact_email TEXT,
+  contact_phone TEXT,
+  address TEXT,
+  description TEXT,
+  description_en TEXT,
+  image_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
-  role TEXT NOT NULL DEFAULT 'user',
+  login_id TEXT UNIQUE,
+  role TEXT NOT NULL DEFAULT 'guest',
+  hotel_id INTEGER REFERENCES hotels(id) ON DELETE SET NULL,
+  must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
   phone TEXT,
   password TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -14,9 +52,13 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS conversations (
   id SERIAL PRIMARY KEY,
+  hotel_id INTEGER REFERENCES hotels(id) ON DELETE SET NULL,
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   session_id TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL DEFAULT 'Percakapan Baru',
+  human_takeover BOOLEAN NOT NULL DEFAULT FALSE,
+  taken_over_by_device_id INTEGER,
+  taken_over_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -33,14 +75,17 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE TABLE IF NOT EXISTS hotel_settings (
   id SERIAL PRIMARY KEY,
-  key TEXT NOT NULL UNIQUE,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
   value TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (hotel_id, key)
 );
 
 CREATE TABLE IF NOT EXISTS rooms (
   id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   category TEXT NOT NULL DEFAULT 'deluxe',
@@ -52,6 +97,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   total_units INTEGER NOT NULL DEFAULT 5,
   is_available BOOLEAN NOT NULL DEFAULT TRUE,
   facilities JSONB,
+  photos JSONB,
   description TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -59,6 +105,7 @@ CREATE TABLE IF NOT EXISTS rooms (
 
 CREATE TABLE IF NOT EXISTS hotel_knowledge (
   id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
   category TEXT NOT NULL DEFAULT 'facility',
   title TEXT NOT NULL,
   content TEXT NOT NULL,
@@ -74,8 +121,9 @@ CREATE TABLE IF NOT EXISTS hotel_knowledge (
 
 CREATE TABLE IF NOT EXISTS housekeeping_tickets (
   id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
   ticket_code TEXT NOT NULL UNIQUE,
-  session_id TEXT,
   room_number TEXT,
   items TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
@@ -86,8 +134,9 @@ CREATE TABLE IF NOT EXISTS housekeeping_tickets (
 
 CREATE TABLE IF NOT EXISTS room_orders (
   id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
   order_code TEXT NOT NULL UNIQUE,
-  session_id TEXT,
   room_number TEXT,
   type TEXT NOT NULL,
   items_json JSONB NOT NULL,
@@ -100,9 +149,11 @@ CREATE TABLE IF NOT EXISTS room_orders (
 
 CREATE TABLE IF NOT EXISTS guest_bookings (
   id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
   booking_code TEXT NOT NULL UNIQUE,
-  session_id TEXT,
   guest_name TEXT NOT NULL,
   guest_phone TEXT NOT NULL,
   guest_email TEXT,
@@ -118,7 +169,8 @@ CREATE TABLE IF NOT EXISTS guest_bookings (
 
 CREATE TABLE IF NOT EXISTS urgent_escalations (
   id SERIAL PRIMARY KEY,
-  session_id TEXT,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
   room_number TEXT,
   guest_message TEXT NOT NULL,
   sentiment TEXT NOT NULL DEFAULT 'angry',
@@ -130,10 +182,153 @@ CREATE TABLE IF NOT EXISTS urgent_escalations (
 
 CREATE TABLE IF NOT EXISTS chat_documents (
   id SERIAL PRIMARY KEY,
-  session_id TEXT,
+  hotel_id INTEGER REFERENCES hotels(id) ON DELETE SET NULL,
+  conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
   file_name TEXT NOT NULL,
   file_path TEXT NOT NULL,
   extracted_text TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id SERIAL PRIMARY KEY,
+  hotel_id INTEGER REFERENCES hotels(id) ON DELETE SET NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  device_id INTEGER,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT,
+  metadata JSONB,
+  ip_address TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS partner_applications (
+  id SERIAL PRIMARY KEY,
+  hotel_name TEXT NOT NULL,
+  destination_id INTEGER REFERENCES destinations(id) ON DELETE SET NULL,
+  destination_name TEXT NOT NULL,
+  address TEXT NOT NULL,
+  pic_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  whatsapp TEXT NOT NULL,
+  business_doc_url TEXT,
+  business_doc_name TEXT,
+  bank_name TEXT NOT NULL,
+  bank_account_number TEXT NOT NULL,
+  bank_account_holder TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  rejection_reason TEXT,
+  hotel_id INTEGER REFERENCES hotels(id) ON DELETE SET NULL,
+  reviewed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hotel_documents (
+  id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL DEFAULT 1,
+  file_name TEXT NOT NULL,
+  file_url TEXT NOT NULL,
+  file_size_bytes INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'processing',
+  is_live BOOLEAN NOT NULL DEFAULT FALSE,
+  full_text TEXT NOT NULL,
+  extracted_summary JSONB,
+  missing_fields JSONB,
+  approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  approved_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+  id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  document_id INTEGER NOT NULL REFERENCES hotel_documents(id) ON DELETE CASCADE,
+  chunk_index INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  embedding JSONB NOT NULL,
+  token_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hotel_profiles (
+  id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL UNIQUE REFERENCES hotels(id) ON DELETE CASCADE,
+  tagline TEXT,
+  description TEXT,
+  description_en TEXT,
+  check_in_time TEXT,
+  check_out_time TEXT,
+  cancellation_policy TEXT,
+  amenities JSONB,
+  photos JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS services (
+  id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT 'facility',
+  name TEXT NOT NULL,
+  description TEXT,
+  price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  operating_hours TEXT,
+  location TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS room_rates (
+  id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  price_override NUMERIC(12, 2),
+  is_closed BOOLEAN NOT NULL DEFAULT FALSE,
+  min_stay INTEGER NOT NULL DEFAULT 1,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (room_id, date)
+);
+
+CREATE TABLE IF NOT EXISTS devices (
+  id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_token TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  department TEXT NOT NULL DEFAULT 'overview',
+  is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+  is_approved BOOLEAN NOT NULL DEFAULT FALSE,
+  verification_code TEXT,
+  verification_expires_at TIMESTAMPTZ,
+  last_active_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id SERIAL PRIMARY KEY,
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+  task_code TEXT NOT NULL UNIQUE,
+  department TEXT NOT NULL DEFAULT 'housekeeping',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  room_number TEXT,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  status TEXT NOT NULL DEFAULT 'pending',
+  claimed_by_device_id INTEGER,
+  completed_by_device_id INTEGER,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

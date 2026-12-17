@@ -7,31 +7,111 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
-  id            Int            @id @default(autoincrement())
+model Destination {
+  id            Int      @id @default(autoincrement())
   name          String
-  email         String         @unique
-  role          String         @default("user")
-  phone         String?
-  password      String
-  createdAt     DateTime       @default(now()) @map("created_at")
-  updatedAt     DateTime       @updatedAt @map("updated_at")
-  conversations Conversation[]
-  bookings      GuestBooking[]
+  slug          String   @unique
+  country       String
+  category      String   @default("Coastal Cliffs")
+  description   String?  @db.Text
+  descriptionEn String?  @map("description_en") @db.Text
+  imageUrl      String?  @map("image_url")
+  centerLat     Float    @map("center_lat")
+  centerLng     Float    @map("center_lng")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  hotels        Hotel[]
 
+  @@map("destinations")
+}
+
+model Hotel {
+  id                 Int                  @id @default(autoincrement())
+  destinationId      Int                  @map("destination_id")
+  name               String
+  slug               String               @unique
+  status             String               @default("active")
+  commissionPercent  Decimal              @default(10.00) @map("commission_percent") @db.Decimal(5, 2)
+  midtransMerchantId String?              @map("midtrans_merchant_id")
+  lat                Float?
+  lng                Float?
+  contactEmail       String?              @map("contact_email")
+  contactPhone       String?              @map("contact_phone")
+  address            String?              @db.Text
+  description        String?              @db.Text
+  descriptionEn      String?              @map("description_en") @db.Text
+  imageUrl           String?              @map("image_url")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+  destination        Destination          @relation(fields: [destinationId], references: [id], onDelete: Restrict)
+  users              User[]
+  settings           HotelSetting[]
+  rooms              Room[]
+  knowledge          HotelKnowledge[]
+  conversations      Conversation[]
+  tickets            HousekeepingTicket[]
+  orders             RoomOrder[]
+  bookings           GuestBooking[]
+  escalations        UrgentEscalation[]
+  chatDocuments      ChatDocument[]
+  auditLogs          AuditLog[]
+  hotelDocuments     HotelDocument[]
+  documentChunks     DocumentChunk[]
+  profile            HotelProfile?
+  services           Service[]
+  roomRates          RoomRate[]
+  devices            Device[]
+  tasks              Task[]
+
+  @@index([destinationId])
+  @@map("hotels")
+}
+
+model User {
+  id                 Int            @id @default(autoincrement())
+  name               String
+  email              String         @unique
+  loginId            String?        @unique @map("login_id")
+  role               String         @default("guest")
+  hotelId            Int?           @map("hotel_id")
+  mustChangePassword Boolean        @default(false) @map("must_change_password")
+  phone              String?
+  password           String
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+  hotel              Hotel?         @relation(fields: [hotelId], references: [id], onDelete: SetNull)
+  conversations      Conversation[]
+  bookings           GuestBooking[]
+  auditLogs          AuditLog[]
+  reviewedApps       PartnerApplication[] @relation("ReviewedApplications")
+  devices            Device[]
+
+  @@index([hotelId])
   @@map("users")
 }
 
 model Conversation {
-  id        Int       @id @default(autoincrement())
-  userId    Int?      @map("user_id")
-  sessionId String    @unique @map("session_id")
-  title     String    @default("Percakapan Baru")
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
-  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
-  messages  Message[]
+  id                  Int                  @id @default(autoincrement())
+  hotelId             Int?                 @map("hotel_id")
+  userId              Int?                 @map("user_id")
+  sessionId           String               @unique @map("session_id")
+  title               String               @default("Percakapan Baru")
+  humanTakeover       Boolean              @default(false) @map("human_takeover")
+  takenOverByDeviceId Int?                 @map("taken_over_by_device_id")
+  takenOverAt         DateTime?            @map("taken_over_at")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  hotel               Hotel?               @relation(fields: [hotelId], references: [id], onDelete: SetNull)
+  user                User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages            Message[]
+  tickets             HousekeepingTicket[]
+  orders              RoomOrder[]
+  bookings            GuestBooking[]
+  escalations         UrgentEscalation[]
+  chatDocuments       ChatDocument[]
+  tasks               Task[]
 
+  @@index([hotelId])
   @@map("conversations")
 }
 
@@ -50,36 +130,47 @@ model Message {
 
 model HotelSetting {
   id        Int      @id @default(autoincrement())
-  key       String   @unique
+  hotelId   Int      @map("hotel_id")
+  key       String
   value     String?  @db.Text
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  hotel     Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
+  @@unique([hotelId, key])
+  @@index([hotelId])
   @@map("hotel_settings")
 }
 
 model Room {
-  id            Int      @id @default(autoincrement())
+  id            Int            @id @default(autoincrement())
+  hotelId       Int            @map("hotel_id")
   name          String
-  slug          String   @unique
-  category      String   @default("deluxe")
-  pricePerNight Decimal  @map("price_per_night") @db.Decimal(12, 2)
-  taxPercent    Int      @default(21) @map("tax_percent")
-  capacity      Int      @default(2)
-  sizeSqm       Int      @default(36) @map("size_sqm")
-  bedType       String   @default("1 King Bed") @map("bed_type")
-  totalUnits    Int      @default(5) @map("total_units")
-  isAvailable   Boolean  @default(true) @map("is_available")
+  slug          String         @unique
+  category      String         @default("deluxe")
+  pricePerNight Decimal        @map("price_per_night") @db.Decimal(12, 2)
+  taxPercent    Int            @default(21) @map("tax_percent")
+  capacity      Int            @default(2)
+  sizeSqm       Int            @default(36) @map("size_sqm")
+  bedType       String         @default("1 King Bed") @map("bed_type")
+  totalUnits    Int            @default(5) @map("total_units")
+  isAvailable   Boolean        @default(true) @map("is_available")
   facilities    Json?
-  description   String?  @db.Text
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  photos        Json?
+  description   String?        @db.Text
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  hotel         Hotel          @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  bookings      GuestBooking[]
+  rates         RoomRate[]
 
+  @@index([hotelId])
   @@map("rooms")
 }
 
 model HotelKnowledge {
   id             Int      @id @default(autoincrement())
+  hotelId        Int      @map("hotel_id")
   category       String   @default("facility")
   title          String
   content        String   @db.Text
@@ -91,83 +182,301 @@ model HotelKnowledge {
   sortOrder      Int      @default(0) @map("sort_order")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
+  hotel          Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
+  @@index([hotelId])
   @@map("hotel_knowledge")
 }
 
 model HousekeepingTicket {
-  id         Int      @id @default(autoincrement())
-  ticketCode String   @unique @map("ticket_code")
-  sessionId  String?  @map("session_id")
-  roomNumber String?  @map("room_number")
-  items      String   @db.Text
-  status     String   @default("pending")
-  notes      String?  @db.Text
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
+  id             Int           @id @default(autoincrement())
+  hotelId        Int           @map("hotel_id")
+  conversationId Int?          @map("conversation_id")
+  ticketCode     String        @unique @map("ticket_code")
+  roomNumber     String?       @map("room_number")
+  items          String        @db.Text
+  status         String        @default("pending")
+  notes          String?       @db.Text
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  hotel          Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
+  @@index([hotelId])
+  @@index([conversationId])
   @@map("housekeeping_tickets")
 }
 
 model RoomOrder {
-  id            Int      @id @default(autoincrement())
-  orderCode     String   @unique @map("order_code")
-  sessionId     String?  @map("session_id")
-  roomNumber    String?  @map("room_number")
-  type          String
-  itemsJson     Json     @map("items_json")
-  totalAmount   Decimal  @default(0) @map("total_amount") @db.Decimal(12, 2)
-  billedToFolio Boolean  @default(true) @map("billed_to_folio")
-  status        String   @default("confirmed")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  id             Int           @id @default(autoincrement())
+  hotelId        Int           @map("hotel_id")
+  conversationId Int?          @map("conversation_id")
+  orderCode      String        @unique @map("order_code")
+  roomNumber     String?       @map("room_number")
+  type           String
+  itemsJson      Json          @map("items_json")
+  totalAmount    Decimal       @default(0) @map("total_amount") @db.Decimal(12, 2)
+  billedToFolio  Boolean       @default(true) @map("billed_to_folio")
+  status         String        @default("confirmed")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  hotel          Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
+  @@index([hotelId])
+  @@index([conversationId])
   @@map("room_orders")
 }
 
 model GuestBooking {
-  id              Int      @id @default(autoincrement())
-  userId          Int?     @map("user_id")
-  bookingCode     String   @unique @map("booking_code")
-  sessionId       String?  @map("session_id")
-  guestName       String   @map("guest_name")
-  guestPhone      String   @map("guest_phone")
-  guestEmail      String?  @map("guest_email")
-  roomType        String   @map("room_type")
-  checkInDate     DateTime @map("check_in_date") @db.Date
-  checkOutDate    DateTime @map("check_out_date") @db.Date
-  guestCount      Int      @default(2) @map("guest_count")
-  specialRequests String?  @map("special_requests") @db.Text
-  status          String   @default("pending_hotel_contact")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
-  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  id              Int           @id @default(autoincrement())
+  hotelId         Int           @map("hotel_id")
+  roomId          Int?          @map("room_id")
+  userId          Int?          @map("user_id")
+  conversationId  Int?          @map("conversation_id")
+  bookingCode     String        @unique @map("booking_code")
+  guestName       String        @map("guest_name")
+  guestPhone      String        @map("guest_phone")
+  guestEmail      String?       @map("guest_email")
+  roomType        String        @map("room_type")
+  checkInDate     DateTime      @map("check_in_date") @db.Date
+  checkOutDate    DateTime      @map("check_out_date") @db.Date
+  guestCount      Int           @default(2) @map("guest_count")
+  specialRequests String?       @map("special_requests") @db.Text
+  status          String        @default("pending_hotel_contact")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  hotel           Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  room            Room?         @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  conversation    Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
+  @@index([hotelId])
+  @@index([roomId])
+  @@index([conversationId])
   @@map("guest_bookings")
 }
 
 model UrgentEscalation {
-  id           Int      @id @default(autoincrement())
-  sessionId    String?  @map("session_id")
-  roomNumber   String?  @map("room_number")
-  guestMessage String   @map("guest_message") @db.Text
-  sentiment    String   @default("angry")
-  priority     String   @default("high")
-  status       String   @default("open")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id             Int           @id @default(autoincrement())
+  hotelId        Int           @map("hotel_id")
+  conversationId Int?          @map("conversation_id")
+  roomNumber     String?       @map("room_number")
+  guestMessage   String        @map("guest_message") @db.Text
+  sentiment      String        @default("angry")
+  priority       String        @default("high")
+  status         String        @default("open")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  hotel          Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
+  @@index([hotelId])
+  @@index([conversationId])
   @@map("urgent_escalations")
 }
 
 model ChatDocument {
+  id             Int           @id @default(autoincrement())
+  hotelId        Int?          @map("hotel_id")
+  conversationId Int?          @map("conversation_id")
+  fileName       String        @map("file_name")
+  filePath       String        @map("file_path")
+  extractedText  String?       @map("extracted_text") @db.Text
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  hotel          Hotel?        @relation(fields: [hotelId], references: [id], onDelete: SetNull)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([hotelId])
+  @@index([conversationId])
+  @@map("chat_documents")
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  hotelId    Int?     @map("hotel_id")
+  userId     Int?     @map("user_id")
+  deviceId   Int?     @map("device_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+  hotel      Hotel?   @relation(fields: [hotelId], references: [id], onDelete: SetNull)
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([hotelId])
+  @@index([userId])
+  @@index([deviceId])
+  @@map("audit_logs")
+}
+
+model PartnerApplication {
+  id                Int       @id @default(autoincrement())
+  hotelName         String    @map("hotel_name")
+  destinationId     Int?      @map("destination_id")
+  destinationName   String    @map("destination_name")
+  address           String    @db.Text
+  picName           String    @map("pic_name")
+  email             String
+  whatsapp          String
+  businessDocUrl    String?   @map("business_doc_url")
+  businessDocName   String?   @map("business_doc_name")
+  bankName          String    @map("bank_name")
+  bankAccountNumber String    @map("bank_account_number")
+  bankAccountHolder String    @map("bank_account_holder")
+  status            String    @default("pending")
+  rejectionReason   String?   @map("rejection_reason") @db.Text
+  hotelId           Int?      @map("hotel_id")
+  reviewedByUserId  Int?      @map("reviewed_by_user_id")
+  reviewedAt        DateTime? @map("reviewed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  reviewedBy        User?     @relation("ReviewedApplications", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@map("partner_applications")
+}
+
+model HotelDocument {
+  id               Int             @id @default(autoincrement())
+  hotelId          Int             @map("hotel_id")
+  version          Int             @default(1)
+  fileName         String          @map("file_name")
+  fileUrl          String          @map("file_url")
+  fileSizeBytes    Int             @default(0) @map("file_size_bytes")
+  status           String          @default("processing")
+  isLive           Boolean         @default(false) @map("is_live")
+  fullText         String          @map("full_text") @db.Text
+  extractedSummary Json?           @map("extracted_summary")
+  missingFields    Json?           @map("missing_fields")
+  approvedByUserId Int?            @map("approved_by_user_id")
+  approvedAt       DateTime?       @map("approved_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  hotel            Hotel           @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  chunks           DocumentChunk[]
+
+  @@index([hotelId, isLive])
+  @@map("hotel_documents")
+}
+
+model DocumentChunk {
+  id         Int           @id @default(autoincrement())
+  hotelId    Int           @map("hotel_id")
+  documentId Int           @map("document_id")
+  chunkIndex Int           @map("chunk_index")
+  content    String        @db.Text
+  embedding  Json
+  tokenCount Int           @default(0) @map("token_count")
+  createdAt  DateTime      @default(now()) @map("created_at")
+  hotel      Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  document   HotelDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([hotelId])
+  @@index([documentId])
+  @@map("document_chunks")
+}
+
+model HotelProfile {
+  id                 Int      @id @default(autoincrement())
+  hotelId            Int      @unique @map("hotel_id")
+  tagline            String?
+  description        String?  @db.Text
+  descriptionEn      String?  @map("description_en") @db.Text
+  checkInTime        String?  @map("check_in_time")
+  checkOutTime       String?  @map("check_out_time")
+  cancellationPolicy String?  @map("cancellation_policy") @db.Text
+  amenities          Json?
+  photos             Json?
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+  hotel              Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+
+  @@map("hotel_profiles")
+}
+
+model Service {
+  id             Int      @id @default(autoincrement())
+  hotelId        Int      @map("hotel_id")
+  category       String   @default("facility")
+  name           String
+  description    String?  @db.Text
+  price          Decimal  @default(0) @db.Decimal(12, 2)
+  operatingHours String?  @map("operating_hours")
+  location       String?
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  hotel          Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+
+  @@index([hotelId])
+  @@map("services")
+}
+
+model RoomRate {
   id            Int      @id @default(autoincrement())
-  sessionId     String?  @map("session_id")
-  fileName      String   @map("file_name")
-  filePath      String   @map("file_path")
-  extractedText String?  @map("extracted_text") @db.Text
+  hotelId       Int      @map("hotel_id")
+  roomId        Int      @map("room_id")
+  date          DateTime @db.Date
+  priceOverride Decimal? @map("price_override") @db.Decimal(12, 2)
+  isClosed      Boolean  @default(false) @map("is_closed")
+  minStay       Int      @default(1) @map("min_stay")
+  notes         String?
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
+  hotel         Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  room          Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
-  @@map("chat_documents")
+  @@unique([roomId, date])
+  @@index([hotelId, date])
+  @@map("room_rates")
+}
+
+model Device {
+  id                    Int       @id @default(autoincrement())
+  hotelId               Int       @map("hotel_id")
+  userId                Int       @map("user_id")
+  deviceToken           String    @unique @map("device_token")
+  name                  String
+  department            String    @default("overview")
+  isPrimary             Boolean   @default(false) @map("is_primary")
+  isApproved            Boolean   @default(false) @map("is_approved")
+  verificationCode      String?   @map("verification_code")
+  verificationExpiresAt DateTime? @map("verification_expires_at")
+  lastActiveAt          DateTime  @default(now()) @map("last_active_at")
+  revokedAt             DateTime? @map("revoked_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+  hotel                 Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([hotelId])
+  @@index([userId])
+  @@map("devices")
+}
+
+model Task {
+  id                  Int           @id @default(autoincrement())
+  hotelId             Int           @map("hotel_id")
+  conversationId      Int?          @map("conversation_id")
+  taskCode            String        @unique @map("task_code")
+  department          String        @default("housekeeping")
+  title               String
+  description         String        @db.Text
+  roomNumber          String?       @map("room_number")
+  priority            String        @default("normal")
+  status              String        @default("pending")
+  claimedByDeviceId   Int?          @map("claimed_by_device_id")
+  completedByDeviceId Int?          @map("completed_by_device_id")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+  hotel               Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  conversation        Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([hotelId, department, status])
+  @@index([conversationId])
+  @@map("tasks")
 }

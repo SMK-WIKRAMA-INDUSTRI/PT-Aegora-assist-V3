@@ -11,7 +11,7 @@ Dokumen ini merupakan hasil audit awal (**Langkah 0**) terhadap repository `PT-A
 | **Framework Frontend & Backend** | Next.js `16.5.0` (App Router) + React `19.3.1` + TypeScript `5` | `cacheComponents: true`, `partialPrefetching: true`, Turbopack |
 | **Styling & Ikon** | Tailwind CSS `4.3.3` + `lucide-react` `1.86.0` | CSS custom properties di `src/app/globals.css` (`--canvas`, `--surface`, `--ink`, `--bronze`, `--sand`, dll.) |
 | **Database & SDK** | PostgreSQL (Supabase) via `@supabase/supabase-js` `2.120.0` | Runtime API memakai `getSupabaseAdmin()` di `src/lib/supabase.ts` |
-| **Schema / ORM** | Prisma `6.19.3` (`prisma/schema.prisma`) & SQL manual (`supabase/schema.sql`) | `supabase/seed.ts` dijalankan dengan `tsx` (`^4.23.15`) |
+| **Schema / ORM** | Prisma `6.19.3` (`prisma/schema.prisma`) & SQL manual (`supabase/schema.sql`) | **11 model / tabel database** (`users`, `conversations`, `messages`, `hotel_settings`, `rooms`, `hotel_knowledge`, `housekeeping_tickets`, `room_orders`, `guest_bookings`, `urgent_escalations`, `chat_documents`); `supabase/seed.ts` dijalankan dengan `tsx` (`^4.23.15`) |
 | **Autentikasi** | Custom JWT Cookie (`jose` `6.2.19`, `bcryptjs` `3.0.3`) + `AuthContext` | Session tersimpan di HTTP-only cookie, verifikasi di `src/lib/auth.ts` |
 | **AI Chat Engine** | Netra Runtime API (OpenAI-compatible `/chat/completions`, default `deepseek/deepseek-v4.1-flash`) | Diimplementasikan di `src/lib/netraChat.ts` dengan rule-based regex detector & fallback simulasi |
 | **Voice AI** | Deepgram Agent (`src/lib/deepgram.ts`, `src/app/api/voice/*`) | Sudah punya pola `POST /api/voice/function-call` |

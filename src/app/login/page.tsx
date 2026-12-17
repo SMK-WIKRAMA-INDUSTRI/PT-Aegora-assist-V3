@@ -17,6 +17,13 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // New device verification state
+  const [pendingDeviceId, setPendingDeviceId] = useState<number | null>(null);
+  const [maskedContact, setMaskedContact] = useState('');
+  const [verifyCode, setVerifyCode] = useState('');
+  const [deviceName, setDeviceName] = useState('');
+  const [deviceDept, setDeviceDept] = useState('housekeeping');
+
   const switchMode = (nextMode: 'user' | 'staff') => {
     setMode(nextMode);
     setEmail('');
@@ -36,6 +43,11 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
+      if (data.status === 'device_verification_required') {
+        setPendingDeviceId(data.pendingDeviceId);
+        setMaskedContact(data.maskedContact || '');
+        return;
+      }
       if (!res.ok) {
         setError(data.error || (isEn ? 'Login failed.' : 'Login gagal.'));
         return;
@@ -44,6 +56,39 @@ export default function LoginPage() {
         setAuthUser(data.user);
       }
       router.push(data.redirectTo || '/');
+      router.refresh();
+    } catch {
+      setError(isEn ? 'Network error. Please try again.' : 'Terjadi kendala jaringan. Silakan coba lagi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyDevice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingDeviceId) return;
+    setLoading(true);
+    setError('');
+    try {
+      const res = await fetch('/api/auth/verify-device', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pendingDeviceId,
+          code: verifyCode,
+          deviceName,
+          department: deviceDept,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || (isEn ? 'Device verification failed.' : 'Verifikasi perangkat gagal.'));
+        return;
+      }
+      if (data.user) {
+        setAuthUser(data.user);
+      }
+      router.push(data.redirectTo || '/admin');
       router.refresh();
     } catch {
       setError(isEn ? 'Network error. Please try again.' : 'Terjadi kendala jaringan. Silakan coba lagi.');
@@ -141,27 +186,88 @@ export default function LoginPage() {
           </div>
         )}
 
+        {pendingDeviceId ? (
+          <form onSubmit={handleVerifyDevice} className="space-y-4">
+            <div className="rounded-[var(--r-sm)] bg-[var(--sand)]/60 border border-[var(--border)] p-3.5 text-xs text-[var(--text)]">
+              {isEn
+                ? `Unrecognized device detected. A 6-digit verification code was sent to ${maskedContact}.`
+                : `Perangkat baru terdeteksi. Kode verifikasi 6 digit telah dikirim ke ${maskedContact}.`}
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text)] mb-1.5">
+                {isEn ? '6-Digit Verification Code' : 'Kode Verifikasi 6 Digit'}
+              </label>
+              <input
+                type="text"
+                required
+                value={verifyCode}
+                onChange={(e) => setVerifyCode(e.target.value)}
+                placeholder="123456"
+                className="w-full h-12 px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text)] mb-1.5">
+                {isEn ? 'Device Name' : 'Nama Perangkat'}
+              </label>
+              <input
+                type="text"
+                required
+                value={deviceName}
+                onChange={(e) => setDeviceName(e.target.value)}
+                placeholder={isEn ? 'e.g. Spa Reception Tablet' : 'Contoh: Tablet Resepsionis Spa'}
+                className="w-full h-12 px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text)] mb-1.5">
+                {isEn ? 'Assigned Department' : 'Departemen Perangkat'}
+              </label>
+              <select
+                value={deviceDept}
+                onChange={(e) => setDeviceDept(e.target.value)}
+                className="w-full h-12 px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-sm"
+              >
+                <option value="overview">Overview</option>
+                <option value="bookings">Bookings</option>
+                <option value="housekeeping">Housekeeping</option>
+                <option value="spa">Spa</option>
+                <option value="restaurant">Restaurant</option>
+                <option value="complaints">Complaints</option>
+                <option value="guest_chat">Guest Chat</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full h-12 px-6 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] font-semibold text-sm inline-flex items-center justify-center gap-2 transition"
+            >
+              <span>{loading ? (isEn ? 'Verifying...' : 'Memverifikasi...') : isEn ? 'Approve & Sign In' : 'Verifikasi & Masuk'}</span>
+              <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
+            </button>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="email" className="block text-sm font-semibold text-[var(--text)] mb-1.5">
               {mode === 'staff'
                 ? isEn
-                  ? 'Staff Email Address'
-                  : 'Alamat Email Staf Hotel'
+                  ? 'Staff Email or Login ID'
+                  : 'Email Staf atau Login ID'
                 : isEn
                   ? 'Guest Email Address'
                   : 'Alamat Email Tamu'}
             </label>
             <input
-              type="email"
+              type={mode === 'staff' ? 'text' : 'email'}
               id="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={
                 mode === 'staff'
                   ? isEn
-                    ? 'Enter your staff email'
-                    : 'Masukkan email staf Anda'
+                    ? 'Enter staff email or Login ID'
+                    : 'Masukkan email staf atau Login ID'
                   : isEn
                     ? 'Enter your email'
                     : 'Masukkan email Anda'
@@ -216,6 +322,7 @@ export default function LoginPage() {
             <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
           </button>
         </form>
+        )}
 
         {mode === 'user' && (
           <div className="text-center text-sm text-[var(--text-muted)] pt-3 border-t border-[var(--border)]">

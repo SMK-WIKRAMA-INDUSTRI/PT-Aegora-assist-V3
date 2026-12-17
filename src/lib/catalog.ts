@@ -3,10 +3,8 @@ export interface DestinationItem {
   name: string;
   country: string;
   category: 'Coastal Cliffs' | 'Island Villas' | 'Heritage';
-  rating: string;
-  reviewsId: string;
-  reviewsEn: string;
-  price: string;
+  priceId: string;
+  priceEn: string;
   priceTier: 'essential' | 'signature' | 'luxury';
   durationId: string;
   durationEn: string;
@@ -40,10 +38,8 @@ export const DESTINATIONS: DestinationItem[] = [
     name: 'Santorini, Greece',
     country: 'Aegean Sea',
     category: 'Coastal Cliffs',
-    rating: '4.9',
-    reviewsId: '1,2 rb ulasan',
-    reviewsEn: '1.2K reviews',
-    price: 'IDR 2.450.000',
+    priceId: 'IDR 2.450.000 / malam (belum termasuk pajak & layanan)',
+    priceEn: 'IDR 2,450,000 / night (excl. tax & service)',
     priceTier: 'luxury',
     durationId: '4 Malam',
     durationEn: '4 Nights',
@@ -60,10 +56,8 @@ export const DESTINATIONS: DestinationItem[] = [
     name: 'Uluwatu, Bali',
     country: 'Indonesia',
     category: 'Coastal Cliffs',
-    rating: '4.9',
-    reviewsId: '980 ulasan',
-    reviewsEn: '980 reviews',
-    price: 'IDR 1.850.000',
+    priceId: 'IDR 1.850.000 / malam (belum termasuk pajak & layanan)',
+    priceEn: 'IDR 1,850,000 / night (excl. tax & service)',
     priceTier: 'signature',
     durationId: '3 Malam',
     durationEn: '3 Nights',
@@ -80,10 +74,8 @@ export const DESTINATIONS: DestinationItem[] = [
     name: 'Amalfi Coast, Italy',
     country: 'Tyrrhenian Coast',
     category: 'Heritage',
-    rating: '4.8',
-    reviewsId: '840 ulasan',
-    reviewsEn: '840 reviews',
-    price: 'IDR 2.950.000',
+    priceId: 'IDR 2.950.000 / malam (belum termasuk pajak & layanan)',
+    priceEn: 'IDR 2,950,000 / night (excl. tax & service)',
     priceTier: 'luxury',
     durationId: '5 Malam',
     durationEn: '5 Nights',
@@ -100,10 +92,8 @@ export const DESTINATIONS: DestinationItem[] = [
     name: 'Raja Ampat, Papua',
     country: 'Indonesia',
     category: 'Island Villas',
-    rating: '5.0',
-    reviewsId: '610 ulasan',
-    reviewsEn: '610 reviews',
-    price: 'IDR 1.250.000',
+    priceId: 'IDR 1.250.000 / malam (belum termasuk pajak & layanan)',
+    priceEn: 'IDR 1,250,000 / night (excl. tax & service)',
     priceTier: 'essential',
     durationId: '4 Malam',
     durationEn: '4 Nights',
@@ -122,12 +112,12 @@ export const CURATED_TOURS: CuratedHotelSuiteItem[] = [
     id: 'tide-suite',
     titleId: 'Tide Suite & Suaka Pesisir',
     titleEn: 'Tide Suite & Coastal Sanctuary',
-    subtitleId: 'Executive Club Suite · 3 Malam · Folio All-Inclusive',
-    subtitleEn: 'Executive Club Suite · 3 Nights · Folio All-Inclusive',
+    subtitleId: 'Executive Club Suite · 2 Malam · Folio All-Inclusive',
+    subtitleEn: 'Executive Club Suite · 2 Nights · Folio All-Inclusive',
     durationId: '3 Hari / 2 Malam',
     durationEn: '3 Days / 2 Nights',
-    priceId: 'IDR 2.450.000++ / malam',
-    priceEn: 'IDR 2,450,000++ / night',
+    priceId: 'IDR 2.450.000 / malam (belum termasuk pajak & layanan)',
+    priceEn: 'IDR 2,450,000 / night (excl. tax & service)',
     descriptionId:
       'Suite menghadap laut dengan akses Club Lounge lantai 21, bathtub marmer hangat, dan layanan personal concierge 24 jam.',
     descriptionEn:
@@ -140,12 +130,12 @@ export const CURATED_TOURS: CuratedHotelSuiteItem[] = [
     id: 'deluxe-horizon',
     titleId: 'Pelarian Horizon Keemasan Deluxe',
     titleEn: 'Golden Horizon Deluxe Escape',
-    subtitleId: 'Deluxe King / Twin Room · 2 Malam · Sarapan The Verandah',
-    subtitleEn: 'Deluxe King / Twin Room · 2 Nights · The Verandah Breakfast',
+    subtitleId: 'Deluxe King / Twin Room · 1 Malam · Sarapan The Verandah',
+    subtitleEn: 'Deluxe King / Twin Room · 1 Night · The Verandah Breakfast',
     durationId: '2 Hari / 1 Malam',
     durationEn: '2 Days / 1 Night',
-    priceId: 'IDR 1.250.000++ / malam',
-    priceEn: 'IDR 1,250,000++ / night',
+    priceId: 'IDR 1.250.000 / malam (belum termasuk pajak & layanan)',
+    priceEn: 'IDR 1,250,000 / night (excl. tax & service)',
     descriptionId:
       'Kamar 36 m² bernuansa batu krem hangat, tempat tidur King Koil, walk-in rain shower, serta check-out ekspres.',
     descriptionEn:
@@ -158,12 +148,12 @@ export const CURATED_TOURS: CuratedHotelSuiteItem[] = [
     id: 'cliff-wellness',
     titleId: 'Retret Kebugaran Aegea & Nusantara',
     titleEn: 'Aegean & Nusantara Wellness Retreat',
-    subtitleId: 'Aegora Spa Lantai 5 · Cabana Kolam Privat · Transfer Bandara',
-    subtitleEn: '5th Floor Aegora Spa · Private Pool Cabana · Airport Transfer',
+    subtitleId: 'Aegora Spa Lantai 5 · 3 Malam · Cabana Kolam Privat · Transfer Bandara',
+    subtitleEn: '5th Floor Aegora Spa · 3 Nights · Private Pool Cabana · Airport Transfer',
     durationId: '4 Hari / 3 Malam',
     durationEn: '4 Days / 3 Nights',
-    priceId: 'IDR 3.150.000++ / paket',
-    priceEn: 'IDR 3,150,000++ / package',
+    priceId: 'IDR 1.050.000 / malam (belum termasuk pajak & layanan)',
+    priceEn: 'IDR 1,050,000 / night (excl. tax & service)',
     descriptionId:
       'Gabungan terapi Royal Balinese Massage 90 menit, Afternoon High Tea di Sky Lounge, dan penjemputan sedan privat.',
     descriptionEn:

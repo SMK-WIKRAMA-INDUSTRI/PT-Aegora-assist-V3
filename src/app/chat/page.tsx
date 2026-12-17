@@ -13,7 +13,6 @@ import {
   Check,
   Compass,
   Copy,
-  FileUp,
   Home,
   KeyRound,
   Mic,
@@ -160,7 +159,6 @@ function ChatWorkspace() {
   const [bookingError, setBookingError] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const micRecRef = useRef<{ stop: () => void } | null>(null);
 
@@ -336,35 +334,6 @@ function ChatWorkspace() {
     rec.onerror = () => setIsMicRecording(false);
     rec.onend = () => setIsMicRecording(false);
     rec.start();
-  };
-
-  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !sessionId) return;
-
-    setHasUserMessaged(true);
-    setIsSending(true);
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('session_id', sessionId);
-    fd.append('locale', lang);
-
-    try {
-      const res = await fetch('/api/chat/upload-pdf', { method: 'POST', body: fd });
-      const data = await res.json();
-      if (data?.status === 'success') {
-        const nowStr =
-          new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
-        setMessages((prev) => [
-          ...prev,
-          { id: `pdf_u_${Date.now()}`, role: 'user', content: `[Mengunggah Dokumen PDF: ${data.data.file_name}]`, time: nowStr },
-          { id: `pdf_a_${Date.now()}`, role: 'assistant', content: data.data.assistant_reply, time: nowStr },
-        ]);
-      }
-    } finally {
-      setIsSending(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
   };
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
@@ -858,18 +827,6 @@ function ChatWorkspace() {
                   </button>
                 );
               })}
-
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full px-3.5 py-2.5 rounded-[var(--r-sm)] bg-[var(--canvas)] hover:bg-[var(--sand)]/60 border border-dashed border-[var(--border-strong)] text-left text-xs font-semibold text-[var(--text)] flex items-center justify-between gap-2 transition"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <FileUp className="w-4 h-4 text-[var(--bronze)] shrink-0" strokeWidth={1.5} />
-                  <span>{isEn ? 'Upload PDF Voucher / Ticket' : 'Unggah Dokumen PDF / Tiket'}</span>
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
-              </button>
             </div>
           </div>
         </aside>
@@ -922,17 +879,6 @@ function ChatWorkspace() {
             onSubmit={handleFormSubmit}
             className="lg:max-w-[66%] glass-panel rounded-full p-2 shadow-[var(--shadow-float)] flex items-center gap-2"
           >
-            <input ref={fileInputRef} type="file" accept="application/pdf" onChange={handlePdfUpload} className="hidden" />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Unggah PDF"
-              title="Unggah Dokumen PDF"
-              className="w-11 h-11 rounded-full text-[var(--text-muted)] hover:bg-[var(--sand)]/50 hover:text-[var(--text)] flex items-center justify-center transition shrink-0"
-            >
-              <FileUp className="w-5 h-5" strokeWidth={1.5} />
-            </button>
-
             <input
               type="text"
               value={input}
