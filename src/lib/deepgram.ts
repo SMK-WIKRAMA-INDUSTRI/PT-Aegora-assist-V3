@@ -32,87 +32,130 @@ export function getBaseDeepgramSettings() {
         },
         functions: [
           {
-            name: 'check_booking',
-            description:
-              'Cek status reservasi atau booking kamar tamu berdasarkan kode booking. Panggil fungsi ini saat tamu menanyakan reservasi yang sudah dibuat.',
+            name: 'searchHotels',
+            description: 'Cari hotel mitra aktif pada destinasi yang dipilih tamu beserta tarif terendah.',
             parameters: {
               type: 'object',
               properties: {
-                booking_code: {
-                  type: 'string',
-                  description: 'Kode booking reservasi, contoh: AEG-BKG-ABC123.',
-                },
-              },
-              required: ['booking_code'],
-            },
-            initial_agent_filler: false,
-            agent_filler_max_count: 3,
-            agent_filler_interval_ms: 5000,
-          },
-          {
-            name: 'create_housekeeping_ticket',
-            description:
-              'Buat tiket permintaan fasilitas atau housekeeping ke kamar tamu (seperti handuk, bantal, sikat gigi, air mineral).',
-            parameters: {
-              type: 'object',
-              properties: {
-                room_number: {
-                  type: 'string',
-                  description: 'Nomor kamar tamu, contoh: 304.',
-                },
-                items: {
-                  type: 'string',
-                  description: 'Daftar barang atau layanan yang diminta, contoh: 2 handuk dan sikat gigi.',
-                },
-              },
-              required: ['room_number', 'items'],
-            },
-            initial_agent_filler: false,
-            agent_filler_max_count: 3,
-            agent_filler_interval_ms: 5000,
-          },
-          {
-            name: 'create_room_order',
-            description:
-              'Buat pesanan makanan/minuman (F&B) atau reservasi spa ke kamar tamu dan catat tagihan ke folio kamar.',
-            parameters: {
-              type: 'object',
-              properties: {
-                room_number: {
-                  type: 'string',
-                  description: 'Nomor kamar tamu.',
-                },
-                type: {
-                  type: 'string',
-                  description: 'Jenis pesanan: fnb atau spa.',
-                },
-                items: {
-                  type: 'string',
-                  description: 'Detail pesanan makanan, minuman, atau layanan spa.',
-                },
-              },
-              required: ['room_number', 'type', 'items'],
-            },
-            initial_agent_filler: false,
-            agent_filler_max_count: 3,
-            agent_filler_interval_ms: 5000,
-          },
-          {
-            name: 'open_booking_form',
-            description:
-              'Buka formulir reservasi atau booking kamar interaktif di layar tamu. Panggil fungsi ini segera saat tamu mengatakan ingin memesan atau booking kamar.',
-            parameters: {
-              type: 'object',
-              properties: {
-                room_type: {
-                  type: 'string',
-                  description: 'Tipe kamar jika disebutkan tamu, misalnya Deluxe atau Executive Suite.',
-                },
+                destination_slug: { type: 'string', description: 'Slug destinasi, misal uluwatu-bali atau santorini-greece.' },
+                guests: { type: 'number', description: 'Jumlah tamu.' },
+                free_cancellation: { type: 'boolean', description: 'Filter pembatalan gratis.' },
               },
               required: [],
             },
             initial_agent_filler: false,
-            agent_filler_max_count: 3,
+            agent_filler_max_count: 2,
+            agent_filler_interval_ms: 5000,
+          },
+          {
+            name: 'checkAvailability',
+            description: 'Cek ketersediaan kamar dan tarif malam terbaru untuk hotel yang sedang aktif.',
+            parameters: {
+              type: 'object',
+              properties: {
+                hotel_id: { type: 'number', description: 'ID hotel aktif.' },
+                check_in: { type: 'string', description: 'Tanggal check-in YYYY-MM-DD.' },
+                check_out: { type: 'string', description: 'Tanggal check-out YYYY-MM-DD.' },
+              },
+              required: [],
+            },
+            initial_agent_filler: false,
+            agent_filler_max_count: 2,
+            agent_filler_interval_ms: 5000,
+          },
+          {
+            name: 'createBookingLink',
+            description: 'Buat tautan reservasi kamar langsung dengan hold inventori 15 menit untuk hotel aktif.',
+            parameters: {
+              type: 'object',
+              properties: {
+                hotel_id: { type: 'number', description: 'ID hotel aktif.' },
+              },
+              required: [],
+            },
+            initial_agent_filler: false,
+            agent_filler_max_count: 2,
+            agent_filler_interval_ms: 5000,
+          },
+          {
+            name: 'verifyInStay',
+            description:
+              'Verifikasi tamu in-stay menggunakan kode booking (AEG-BKG-...) dan nomor WhatsApp terdaftar sebelum mengakses housekeeping, spa, room service, atau folio.',
+            parameters: {
+              type: 'object',
+              properties: {
+                booking_code: { type: 'string', description: 'Kode booking, contoh AEG-BKG-ABC123.' },
+                whatsapp: { type: 'string', description: 'Nomor WhatsApp terdaftar tamu.' },
+              },
+              required: ['booking_code', 'whatsapp'],
+            },
+            initial_agent_filler: false,
+            agent_filler_max_count: 2,
+            agent_filler_interval_ms: 5000,
+          },
+          {
+            name: 'createHousekeepingTask',
+            description: 'Kirim permintaan housekeeping (handuk, bantal, amenities) khusus tamu in-stay terverifikasi.',
+            parameters: {
+              type: 'object',
+              properties: {
+                items: { type: 'string', description: 'Detail permintaan housekeeping.' },
+              },
+              required: ['items'],
+            },
+            initial_agent_filler: false,
+            agent_filler_max_count: 2,
+            agent_filler_interval_ms: 5000,
+          },
+          {
+            name: 'createSpaBooking',
+            description: 'Pesan layanan Spa aktif hotel ke folio kamar khusus tamu in-stay terverifikasi.',
+            parameters: {
+              type: 'object',
+              properties: {
+                treatment: { type: 'string', description: 'Nama perawatan spa dan jam yang diinginkan.' },
+              },
+              required: ['treatment'],
+            },
+            initial_agent_filler: false,
+            agent_filler_max_count: 2,
+            agent_filler_interval_ms: 5000,
+          },
+          {
+            name: 'createFnbOrder',
+            description: 'Pesan makanan/minuman room service ke folio kamar khusus tamu in-stay terverifikasi.',
+            parameters: {
+              type: 'object',
+              properties: {
+                items: { type: 'string', description: 'Detail pesanan makanan atau minuman.' },
+              },
+              required: ['items'],
+            },
+            initial_agent_filler: false,
+            agent_filler_max_count: 2,
+            agent_filler_interval_ms: 5000,
+          },
+          {
+            name: 'getFolio',
+            description: 'Lihat ringkasan folio berjalan dan sisa tagihan check-out khusus tamu in-stay terverifikasi.',
+            parameters: { type: 'object', properties: {}, required: [] },
+            initial_agent_filler: false,
+            agent_filler_max_count: 2,
+            agent_filler_interval_ms: 5000,
+          },
+          {
+            name: 'escalate',
+            description: 'Eskalasikan darurat, komplain tamu, atau pertanyaan staf ke tab Complaints Duty Manager.',
+            parameters: {
+              type: 'object',
+              properties: {
+                reason: { type: 'string', description: 'Alasan eskalasi atau keluhan tamu.' },
+                priority: { type: 'string', description: 'high atau critical.' },
+              },
+              required: ['reason'],
+            },
+            initial_agent_filler: false,
+            agent_filler_max_count: 2,
             agent_filler_interval_ms: 5000,
           },
         ],

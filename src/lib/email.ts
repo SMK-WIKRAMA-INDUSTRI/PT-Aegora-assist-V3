@@ -177,44 +177,64 @@ export async function sendPartnerCredentialsEmail(opts: {
   return result;
 }
 
-export async function sendDeviceVerificationCodeEmail(opts: {
+export async function sendBookingReceiptEmail(opts: {
   to: string;
   hotelId: number;
   hotelName: string;
-  code: string;
-  purpose: 'new_device' | 'step_up';
+  guestName: string;
+  bookingCode: string;
+  receiptNumber: string;
+  receiptPdfUrl: string;
+  totalFormatted: string;
+  type: 'payment' | 'cancellation';
 }) {
-  const subject =
-    opts.purpose === 'step_up'
-      ? `Aegora Security Code — Sensitive Menu Access (${opts.hotelName})`
-      : `Aegora Device Verification Code — ${opts.hotelName}`;
+  const isCancel = opts.type === 'cancellation';
+  const subject = isCancel
+    ? `Aegora Cancellation & Refund Receipt — ${opts.bookingCode} (${opts.hotelName})`
+    : `Aegora Payment Receipt & Check-In Pass — ${opts.bookingCode} (${opts.hotelName})`;
+
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const fullPdfUrl = `${baseUrl}${opts.receiptPdfUrl}`;
 
   const text = [
-    `Verification Code: ${opts.code}`,
+    `Dear ${opts.guestName},`,
     '',
-    opts.purpose === 'step_up'
-      ? `Use this 6-digit code to unlock sensitive hotel menus on a secondary device for ${opts.hotelName}.`
-      : `A new unrecognized device is signing in to ${opts.hotelName}. Enter this 6-digit code to approve and name the device.`,
-    'This code expires in 15 minutes.',
+    isCancel
+      ? `Your reservation ${opts.bookingCode} at ${opts.hotelName} has been cancelled and processed.`
+      : `Thank you! Your payment for reservation ${opts.bookingCode} at ${opts.hotelName} is confirmed (PAID).`,
+    `Receipt Number: ${opts.receiptNumber}`,
+    `Amount: ${opts.totalFormatted}`,
+    `Download PDF Receipt: ${fullPdfUrl}`,
+    '',
+    'Warm regards,',
+    'Aegora Hospitality & Partner Desk',
   ].join('\n');
 
   const html = `
-    <div style="font-family: Georgia, serif; color: #26231d; max-width: 520px; margin: 0 auto;">
-      <h2 style="color: #8c6a3e;">${subject}</h2>
-      <p>${opts.purpose === 'step_up' ? 'Step-up verification code for sensitive menu access:' : 'New device sign-in verification code:'}</p>
-      <div style="background: #f6efe4; padding: 16px; border-radius: 8px; font-size: 28px; font-weight: bold; letter-spacing: 6px; text-align: center; margin: 16px 0;">
-        ${opts.code}
+    <div style="font-family: Georgia, serif; color: #26231d; max-width: 560px; margin: 0 auto;">
+      <h2 style="color: #7e5c34;">${isCancel ? 'Cancellation & Refund Receipt' : 'Booking Confirmed — Official Receipt'}</h2>
+      <p>Dear ${opts.guestName},</p>
+      <p>${
+        isCancel
+          ? `Reservation <strong>${opts.bookingCode}</strong> at <strong>${opts.hotelName}</strong> has been cancelled.`
+          : `Payment for reservation <strong>${opts.bookingCode}</strong> at <strong>${opts.hotelName}</strong> has been confirmed.`
+      }</p>
+      <div style="background: #f6efe4; padding: 16px; border-radius: 8px; margin: 16px 0;">
+        <p style="margin: 4px 0;"><strong>Receipt Number:</strong> ${opts.receiptNumber}</p>
+        <p style="margin: 4px 0;"><strong>Amount:</strong> ${opts.totalFormatted}</p>
+        <p style="margin: 8px 0 0;"><a href="${fullPdfUrl}" style="color: #7e5c34; font-weight: bold;">Download PDF Receipt &amp; QR Pass</a></p>
       </div>
-      <p style="color: #6e675d; font-size: 13px;">Expires in 15 minutes.</p>
+      <p style="color: #625b4f;">Warm regards,<br/>Aegora Hospitality</p>
     </div>
   `;
 
   const result = await sendTransactionalEmail({ to: opts.to, subject, html, text });
   await recordAuditLog({
     hotelId: opts.hotelId,
-    action: `send_${opts.purpose}_code`,
-    entityType: 'devices',
-    metadata: { to: opts.to, provider: result.provider, delivered: result.delivered },
+    action: isCancel ? 'send_cancellation_receipt_email' : 'send_payment_receipt_email',
+    entityType: 'receipts',
+    entityId: opts.receiptNumber,
+    metadata: { to: opts.to, bookingCode: opts.bookingCode, provider: result.provider, delivered: result.delivered },
   });
   return result;
 }

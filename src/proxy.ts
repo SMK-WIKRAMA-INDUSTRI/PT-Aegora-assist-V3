@@ -3,17 +3,24 @@ import { COOKIE_NAME, isStaffRole, verifySessionToken } from '@/lib/auth';
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  if (pathname === '/partner/login' || pathname.startsWith('/partner/login/')) {
+    return NextResponse.next();
+  }
+
   const token = request.cookies.get(COOKIE_NAME)?.value;
 
   if (!token) {
-    const loginUrl = new URL('/login', request.url);
+    const loginPath = pathname.startsWith('/partner') ? '/partner/login' : '/login';
+    const loginUrl = new URL(loginPath, request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
   }
 
   const session = await verifySessionToken(token);
   if (!session) {
-    const loginUrl = new URL('/login', request.url);
+    const loginPath = pathname.startsWith('/partner') ? '/partner/login' : '/login';
+    const loginUrl = new URL(loginPath, request.url);
     loginUrl.searchParams.set('redirect', pathname);
     const res = NextResponse.redirect(loginUrl);
     res.cookies.delete(COOKIE_NAME);

@@ -7,7 +7,7 @@ import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
 
 export async function POST(req: Request) {
   try {
-    const rate = checkRateLimit(req, 'chat:send', 20, 60_000);
+    const rate = checkRateLimit(req, 'chat:send', 30, 60_000);
     if (!rate.allowed) {
       return rateLimitExceededResponse(rate.resetAt);
     }
@@ -16,6 +16,10 @@ export async function POST(req: Request) {
     const message = String(body.message || '').trim();
     const locale = body.locale === 'en' ? 'en' : 'id';
     const sessionId = String(body.session_id || `aegora_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+
+    const reqDestId = Number(body.destination_id) > 0 ? Number(body.destination_id) : null;
+    const reqHotelId = Number(body.hotel_id) > 0 ? Number(body.hotel_id) : null;
+    const reqBookingId = Number(body.booking_id) > 0 ? Number(body.booking_id) : null;
 
     if (!message) {
       return NextResponse.json({ error: 'Pesan tidak boleh kosong.' }, { status: 422 });
@@ -27,7 +31,7 @@ export async function POST(req: Request) {
 
     const { data: existingConv, error: convFindErr } = await supabase
       .from('conversations')
-      .select('id, user_id, session_id, title, human_takeover')
+      .select('id, user_id, destination_id, hotel_id, booking_id, session_id, title, human_takeover')
       .eq('session_id', sessionId)
       .maybeSingle();
 
@@ -36,17 +40,43 @@ export async function POST(req: Request) {
     let conversation = existingConv;
 
     if (!conversation) {
-      const hotelId = Number(body.hotel_id) > 0 ? Number(body.hotel_id) : 1;
+      let resolvedDestId = reqDestId;
+      let resolvedHotelId = reqHotelId;
+      let resolvedBookingId: number | null = null;
+
+      if (reqBookingId) {
+        const { data: bRow } = await supabase
+          .from('guest_bookings')
+          .select('id, hotel_id, status')
+          .eq('id', reqBookingId)
+          .maybeSingle();
+        if (bRow && bRow.status === 'checked_in') {
+          resolvedBookingId = bRow.id;
+          resolvedHotelId = bRow.hotel_id;
+        }
+      }
+
+      if (resolvedHotelId && !resolvedDestId) {
+        const { data: hRow } = await supabase
+          .from('hotels')
+          .select('destination_id')
+          .eq('id', resolvedHotelId)
+          .maybeSingle();
+        resolvedDestId = hRow?.destination_id ?? null;
+      }
+
       const { data: createdConv, error: convCreateErr } = await supabase
         .from('conversations')
         .insert({
-          hotel_id: hotelId,
+          destination_id: resolvedDestId,
+          hotel_id: resolvedHotelId,
+          booking_id: resolvedBookingId,
           session_id: sessionId,
           title: message.slice(0, 40),
           user_id: user?.id ?? null,
           updated_at: nowIso,
         })
-        .select('id, user_id, session_id, title, human_takeover')
+        .select('id, user_id, destination_id, hotel_id, booking_id, session_id, title, human_takeover')
         .single();
       if (convCreateErr || !createdConv) throw convCreateErr || new Error('Gagal membuat percakapan');
       conversation = createdConv;
@@ -55,7 +85,7 @@ export async function POST(req: Request) {
         .from('conversations')
         .update({ user_id: user.id, updated_at: nowIso })
         .eq('id', conversation.id)
-        .select('id, user_id, session_id, title, human_takeover')
+        .select('id, user_id, destination_id, hotel_id, booking_id, session_id, title, human_takeover')
         .single();
       if (updatedConv) conversation = updatedConv;
     }
@@ -149,6 +179,8 @@ export async function POST(req: Request) {
         conversation_id: conversation.id,
         session_id: conversation.session_id,
         locale,
+        context: aiResult.context ?? null,
+        tool_called: aiResult.tool_called ?? null,
         user_message: {
           id: userMessage.id,
           role: 'user',

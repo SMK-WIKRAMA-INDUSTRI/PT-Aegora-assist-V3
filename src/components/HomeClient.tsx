@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
+  Building2,
   Calendar,
   Compass,
   MapPin,
@@ -11,15 +13,15 @@ import {
   Minus,
   Plus,
   Search,
-  Sparkles,
+  ShieldCheck,
   Users,
-  Wallet,
   X,
 } from 'lucide-react';
 import PublicNavbar from './PublicNavbar';
 import PublicFooter from './PublicFooter';
 import { useLanguage } from './LanguageContext';
-import { CURATED_TOURS, DESTINATIONS, type DestinationItem as Destination } from '@/lib/catalog';
+import type { ActiveDestinationSummary } from '@/lib/guestSearch';
+import { formatIDR } from '@/lib/geo';
 
 function formatLocalDate(date: Date): string {
   const year = date.getFullYear();
@@ -35,113 +37,89 @@ function addDays(base: Date, days: number): Date {
 }
 
 export default function HomeClient() {
+  const router = useRouter();
   const { isEn } = useLanguage();
 
-  const today = new Date();
-  const todayStr = formatLocalDate(today);
-  const tomorrowStr = formatLocalDate(addDays(today, 1));
-  const dayAfterTomorrowStr = formatLocalDate(addDays(today, 2));
+  const [todayStr, setTodayStr] = useState('');
+  const [destinations, setDestinations] = useState<ActiveDestinationSummary[]>([]);
+  const [loadingDestinations, setLoadingDestinations] = useState(true);
 
-  const [activePopover, setActivePopover] = useState<'dest' | 'dates' | 'travelers' | 'budget' | null>(null);
-  const [searchDest, setSearchDest] = useState('');
-  const [checkIn, setCheckIn] = useState(tomorrowStr);
-  const [checkOut, setCheckOut] = useState(dayAfterTomorrowStr);
+  const [activePopover, setActivePopover] = useState<'dest' | 'dates' | 'travelers' | null>(null);
+  const [selectedSlug, setSelectedSlug] = useState<string>('');
+  const [searchDestText, setSearchDestText] = useState('');
+  const [checkIn, setCheckIn] = useState('');
+  const [checkOut, setCheckOut] = useState('');
   const [travelers, setTravelers] = useState(2);
-  const [budget, setBudget] = useState<'any' | 'essential' | 'signature' | 'luxury'>('any');
 
-  const [selectedCategory, setSelectedCategory] = useState<'All' | 'Coastal Cliffs' | 'Island Villas' | 'Heritage'>('All');
-  const [activeDestination, setActiveDestination] = useState<Destination | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetch('/api/destinations')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active) return;
+        const now = new Date();
+        const tStr = formatLocalDate(now);
+        setTodayStr(tStr);
+        setCheckIn((prev) => prev || formatLocalDate(addDays(now, 1)));
+        setCheckOut((prev) => prev || formatLocalDate(addDays(now, 3)));
+        if (Array.isArray(data?.destinations)) {
+          setDestinations(data.destinations);
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingDestinations(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const checkInDateObj = checkIn ? new Date(`${checkIn}T00:00:00`) : addDays(today, 1);
-  const minCheckOutStr = formatLocalDate(addDays(checkInDateObj, 1));
+  const minCheckOutStr = checkIn
+    ? formatLocalDate(addDays(new Date(`${checkIn}T00:00:00`), 1))
+    : '';
 
-  const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const buildSearchUrl = (destOverride?: string) => {
+    const params = new URLSearchParams();
+    const destVal = destOverride !== undefined ? destOverride : selectedSlug || searchDestText.trim();
+    if (destVal) params.set('destination', destVal);
+    if (checkIn) params.set('checkIn', checkIn);
+    if (checkOut) params.set('checkOut', checkOut);
+    params.set('guests', String(travelers));
+    return `/search?${params.toString()}`;
   };
 
-  const handleSearchJourneys = () => {
+  const handleSearchHotels = () => {
     setActivePopover(null);
-    if (searchDest.trim()) {
-      setSelectedCategory('All');
-    }
-    scrollToSection('destinations');
+    router.push(buildSearchUrl());
   };
 
-  const normalizedQuery = searchDest.trim().toLowerCase();
-
-  const matchesDestinationQuery = (d: Destination, query: string) => {
-    if (!query) return true;
-    const haystack = [
-      d.name,
-      d.country,
-      d.category,
-      d.descriptionId,
-      d.descriptionEn,
-      ...d.highlightsId,
-      ...d.highlightsEn,
-    ]
-      .join(' ')
-      .toLowerCase();
-    return haystack.includes(query);
-  };
-
-  const destinationSuggestions = DESTINATIONS.filter((d) => matchesDestinationQuery(d, normalizedQuery));
-
-  const filteredDestinations = DESTINATIONS.filter((d) => {
-    const catOk = selectedCategory === 'All' || d.category === selectedCategory;
-    const budgetOk = budget === 'any' || d.priceTier === budget;
-    const destOk = matchesDestinationQuery(d, normalizedQuery);
-    return catOk && budgetOk && destOk;
+  const normalizedQuery = searchDestText.trim().toLowerCase();
+  const destinationSuggestions = destinations.filter((d) => {
+    if (!normalizedQuery) return true;
+    return [d.name, d.country, d.category].join(' ').toLowerCase().includes(normalizedQuery);
   });
-
-  const categoryLabels: Record<'All' | 'Coastal Cliffs' | 'Island Villas' | 'Heritage', string> = {
-    All: isEn ? 'All' : 'Semua',
-    'Coastal Cliffs': isEn ? 'Coastal Cliffs' : 'Tebing Pesisir',
-    'Island Villas': isEn ? 'Island Villas' : 'Vila Pulau',
-    Heritage: isEn ? 'Heritage' : 'Klasik & Budaya',
-  };
-
-  const budgetLabel =
-    budget === 'essential'
-      ? isEn
-        ? 'Essential'
-        : 'Esensial'
-      : budget === 'signature'
-        ? 'Signature'
-        : budget === 'luxury'
-          ? isEn
-            ? 'Ultra-Luxury'
-            : 'Mewah Eksklusif'
-          : isEn
-            ? 'Any budget'
-            : 'Semua anggaran';
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--canvas)]">
-      {/* Outer Sand Frame Container (Section 4.2) */}
+      {/* Hero Container */}
       <div className="bg-sand-textured xl:p-8 md:p-4 p-0">
-        <div
-          className="relative max-w-[1376px] mx-auto xl:min-h-[760px] md:rounded-[var(--r-lg)] rounded-none overflow-hidden shadow-[var(--shadow-float)] flex flex-col justify-between bg-[var(--ink)]"
-        >
-          {/* Full-bleed Golden Hour Coastal Cliff Photo */}
+        <div className="relative max-w-[1376px] mx-auto xl:min-h-[720px] md:rounded-[var(--r-lg)] rounded-none overflow-hidden shadow-[var(--shadow-float)] flex flex-col justify-between bg-[var(--ink)]">
           <img
             src="https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1800&q=85"
             alt={
               isEn
-                ? 'Coastal cliff resort during golden hour overlooking calm ocean'
-                : 'Resor tebing pesisir saat golden hour menghadap laut tenang'
+                ? 'Coastal cliff sanctuary hotel overlooking calm horizon at golden hour'
+                : 'Hotel resor tebing pesisir menghadap laut tenang saat golden hour'
             }
             className="absolute inset-0 w-full h-full object-cover object-center"
           />
 
-          {/* Left & Bottom Scrim per DESIGN.md 4.3 */}
           <div
             aria-hidden="true"
             className="hidden md:block absolute inset-0"
             style={{
               background:
-                'linear-gradient(90deg, rgba(246,239,228,.94) 0%, rgba(246,239,228,.72) 38%, rgba(246,239,228,.12) 66%, transparent 100%)',
+                'linear-gradient(90deg, rgba(246,239,228,.95) 0%, rgba(246,239,228,.76) 42%, rgba(246,239,228,.16) 68%, transparent 100%)',
             }}
           />
           <div
@@ -149,100 +127,92 @@ export default function HomeClient() {
             className="md:hidden absolute inset-0"
             style={{
               background:
-                'linear-gradient(180deg, rgba(246,239,228,.82) 0%, rgba(246,239,228,.55) 45%, rgba(246,239,228,.95) 100%)',
+                'linear-gradient(180deg, rgba(246,239,228,.88) 0%, rgba(246,239,228,.65) 45%, rgba(246,239,228,.96) 100%)',
             }}
           />
 
-          {/* Embedded Header inside Hero Frame */}
+          {/* Embedded Header Navigation */}
           <PublicNavbar
             embedded
             activeNav="home"
-            onSelectDestination={(query) => {
-              setSearchDest(query);
-              setSelectedCategory('All');
-              setActivePopover(null);
-              scrollToSection('destinations');
-            }}
-            onSelectHotel={() => {
-              scrollToSection('tours');
+            onSelectDestination={(slug) => {
+              router.push(`/destinasi/${encodeURIComponent(slug)}`);
             }}
           />
 
-          {/* Hero Middle Content */}
+          {/* Hero Platform Copy & Single Primary CTA */}
           <div
             id="main-content"
-            className="relative z-20 max-w-[1280px] w-full mx-auto px-4 md:px-8 xl:px-12 pt-8 md:pt-10 pb-6 flex flex-col lg:flex-row lg:items-start justify-between gap-8"
+            className="relative z-20 max-w-[1280px] w-full mx-auto px-4 md:px-8 xl:px-12 pt-8 md:pt-12 pb-6 flex flex-col lg:flex-row lg:items-start justify-between gap-8"
           >
-            {/* Left Copy Block */}
             <div className="space-y-6 max-w-xl">
               <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
                 {isEn
-                  ? 'TRAVEL — EXPLORE — EXPERIENCE — BELONG'
-                  : 'JELAJAH — EKSPLORASI — PENGALAMAN — PULANG'}
+                  ? 'VERIFIED HOTELS — LIVE AVAILABILITY — AI CONCIERGE'
+                  : 'HOTEL MITRA TERVERIFIKASI — KETERSEDIAAN NYATA — AI CONCIERGE'}
               </p>
 
-              <h1 className="font-serif font-medium text-[44px] md:text-[56px] xl:text-[72px] leading-[1.0] tracking-tight text-[var(--text)]">
+              <h1 className="font-serif font-medium text-[44px] md:text-[56px] xl:text-[68px] leading-[1.02] tracking-tight text-[var(--text)]">
                 {isEn ? (
                   <>
-                    Discover Journeys
+                    Every Stay,
                     <br />
-                    <span className="italic text-[var(--bronze)]">Beyond</span> Ordinary
+                    Thoughtfully <span className="italic text-[var(--bronze)]">Connected</span>
                   </>
                 ) : (
                   <>
-                    Temukan Perjalanan
+                    Temukan Hotel,
                     <br />
-                    <span className="italic text-[var(--bronze)]">Melampaui</span> Biasa
+                    Pesan dengan <span className="italic text-[var(--bronze)]">Tenang</span>
                   </>
                 )}
               </h1>
 
-              <p className="text-base md:text-lg leading-[1.6] text-[var(--text)] max-w-[420px]">
+              <p className="text-base md:text-lg leading-[1.6] text-[var(--text)] max-w-[440px]">
                 {isEn
-                  ? "Curated travel experiences to the world's most extraordinary coastal destinations. More than trips, we craft stays assisted 24/7 by Aegora Concierge."
-                  : 'Pengalaman menginap kuratorial di destinasi pesisir paling memukau. Lebih dari sekadar liburan, setiap momen didampingi 24/7 oleh Aegora Concierge.'}
+                  ? 'Search active partner hotels with live nightly inventory, transparent distance from city centers, and 15-minute instant room holds.'
+                  : 'Cari hotel mitra aktif dengan ketersediaan kamar real-time, jarak pasti dari pusat destinasi, dan penguncian kamar 15 menit.'}
               </p>
 
-              <div className="flex flex-wrap items-center gap-4 pt-1">
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('destinations')}
-                  className="h-12 px-6 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center gap-2.5 shadow-[var(--shadow-soft)] transition"
+              {/* Single Primary CTA */}
+              <div className="pt-1">
+                <Link
+                  href={buildSearchUrl()}
+                  className="h-12 px-7 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center gap-2.5 shadow-[var(--shadow-soft)] transition"
                 >
-                  <span>{isEn ? 'Explore Destinations' : 'Jelajahi Destinasi'}</span>
+                  <Search className="w-4 h-4" strokeWidth={1.75} />
+                  <span>{isEn ? 'Search hotels' : 'Cari hotel'}</span>
                   <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                </button>
+                </Link>
               </div>
             </div>
 
-            {/* Top-Right Tagline (Desktop >= 1200px only, Section 4.3) */}
             <div className="hidden xl:block glass-panel rounded-[var(--r-md)] px-5 py-4 shadow-[var(--shadow-soft)] self-start">
               <div className="border-l-2 border-[var(--bronze)] pl-4 space-y-1 text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--text)] leading-snug">
                 {isEn ? (
                   <>
-                    <p>EXTRAORDINARY</p>
-                    <p>DESTINATIONS</p>
-                    <p className="text-[var(--bronze)]">MEANINGFUL</p>
-                    <p>EXPERIENCES</p>
+                    <p>TRANSPARENT RATES</p>
+                    <p>LIVE INVENTORY</p>
+                    <p className="text-[var(--bronze)]">INTERACTIVE MAP</p>
+                    <p>15-MIN ROOM HOLD</p>
                   </>
                 ) : (
                   <>
-                    <p>DESTINASI</p>
-                    <p>ISTIMEWA</p>
-                    <p className="text-[var(--bronze)]">PENGALAMAN</p>
-                    <p>BERMAKNA</p>
+                    <p>TARIF TRANSPARAN</p>
+                    <p>INVENTORI NYATA</p>
+                    <p className="text-[var(--bronze)]">PETA INTERAKTIF</p>
+                    <p>HOLD KAMAR 15 MENIT</p>
                   </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Search Bar + Bottom 3 Cards Wrapper */}
+          {/* Dynamic DB Search Bar + Active Destination Preview Cards */}
           <div className="relative z-30 max-w-[1280px] w-full mx-auto px-4 md:px-8 xl:px-12 pb-6 md:pb-8 space-y-5">
-            {/* Glass Search Bar (Section 4.4) */}
             <div id="home-search-bar" className="relative">
               <div className="glass-panel rounded-[var(--r-lg)] xl:rounded-full xl:h-20 p-3 xl:pl-5 xl:pr-3 shadow-[var(--shadow-float)] grid grid-cols-1 md:grid-cols-2 xl:flex items-center gap-2 xl:gap-1 overflow-hidden">
-                {/* Field 1: Destinations */}
+                {/* Field 1: Dynamic Destination Selector */}
                 <div
                   onClick={() => {
                     setActivePopover('dest');
@@ -256,40 +226,41 @@ export default function HomeClient() {
                       htmlFor="hero-destination-input"
                       className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] cursor-text"
                     >
-                      {isEn ? 'Destinations' : 'Destinasi'}
+                      {isEn ? 'Destination' : 'Destinasi'}
                     </label>
                     <input
                       id="hero-destination-input"
                       type="text"
-                      value={searchDest}
+                      value={searchDestText}
                       onFocus={() => setActivePopover('dest')}
                       onChange={(e) => {
-                        setSearchDest(e.target.value);
+                        setSearchDestText(e.target.value);
+                        setSelectedSlug('');
                         setActivePopover('dest');
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          handleSearchJourneys();
+                          handleSearchHotels();
                         } else if (e.key === 'Escape') {
                           setActivePopover(null);
                         }
                       }}
-                      placeholder={isEn ? 'Where to go?' : 'Mau ke mana?'}
+                      placeholder={isEn ? 'Select destination...' : 'Pilih destinasi...'}
                       autoComplete="off"
                       className="w-full bg-transparent text-sm font-semibold text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none truncate"
                     />
                   </div>
-                  {searchDest && (
+                  {(searchDestText || selectedSlug) && (
                     <button
                       type="button"
                       aria-label={isEn ? 'Clear destination' : 'Hapus destinasi'}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSearchDest('');
-                        document.getElementById('hero-destination-input')?.focus();
+                        setSearchDestText('');
+                        setSelectedSlug('');
                       }}
-                      className="w-6 h-6 rounded-full hover:bg-[var(--sand)]/60 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] shrink-0 transition"
+                      className="w-6 h-6 rounded-full hover:bg-[var(--sand)]/60 flex items-center justify-center text-[var(--text-muted)] shrink-0 transition"
                     >
                       <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                     </button>
@@ -307,21 +278,17 @@ export default function HomeClient() {
                   <Calendar className="w-5 h-5 text-[var(--bronze)] shrink-0" strokeWidth={1.5} />
                   <div className="min-w-0">
                     <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                      {isEn ? 'Dates' : 'Tanggal'}
+                      {isEn ? 'Check-in / Out' : 'Check-in / Out'}
                     </span>
                     <span className="block text-sm font-semibold text-[var(--text)] truncate">
-                      {checkIn && checkOut
-                        ? `${checkIn.slice(5)} → ${checkOut.slice(5)}`
-                        : isEn
-                          ? 'Add dates'
-                          : 'Pilih tanggal'}
+                      {checkIn && checkOut ? `${checkIn.slice(5)} -> ${checkOut.slice(5)}` : isEn ? 'Add dates' : 'Pilih tanggal'}
                     </span>
                   </div>
                 </button>
 
                 <span className="hidden xl:block w-px h-8 bg-[var(--border)] mx-1" aria-hidden="true" />
 
-                {/* Field 3: Travelers */}
+                {/* Field 3: Guests */}
                 <button
                   type="button"
                   onClick={() => setActivePopover((p) => (p === 'travelers' ? null : 'travelers'))}
@@ -330,66 +297,45 @@ export default function HomeClient() {
                   <Users className="w-5 h-5 text-[var(--bronze)] shrink-0" strokeWidth={1.5} />
                   <div className="min-w-0">
                     <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                      {isEn ? 'Travelers' : 'Tamu'}
+                      {isEn ? 'Guests' : 'Tamu'}
                     </span>
                     <span className="block text-sm font-semibold text-[var(--text)] truncate">
-                      {travelers} {isEn ? 'Travelers' : 'Tamu'}
+                      {travelers} {isEn ? 'Guests' : 'Tamu'}
                     </span>
                   </div>
                 </button>
 
-                <span className="hidden xl:block w-px h-8 bg-[var(--border)] mx-1" aria-hidden="true" />
-
-                {/* Field 4: Budget */}
+                {/* Primary Search Submit Button */}
                 <button
                   type="button"
-                  onClick={() => setActivePopover((p) => (p === 'budget' ? null : 'budget'))}
-                  className="flex-1 min-w-0 text-left px-3 py-2 rounded-full hover:bg-[var(--surface)]/70 transition flex items-center gap-3"
-                >
-                  <Wallet className="w-5 h-5 text-[var(--bronze)] shrink-0" strokeWidth={1.5} />
-                  <div className="min-w-0">
-                    <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                      {isEn ? 'Budget' : 'Anggaran'}
-                    </span>
-                    <span className="block text-sm font-semibold text-[var(--text)] truncate">{budgetLabel}</span>
-                  </div>
-                </button>
-
-                {/* Primary Search Button (56px pill ink) */}
-                <button
-                  type="button"
-                  onClick={handleSearchJourneys}
+                  onClick={handleSearchHotels}
                   className="md:col-span-2 xl:ml-2 h-14 px-7 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center justify-center gap-2.5 transition shrink-0 shadow-[var(--shadow-soft)]"
                 >
                   <Search className="w-4 h-4" strokeWidth={1.5} />
-                  <span>{isEn ? 'Search Journeys' : 'Cari Perjalanan'}</span>
+                  <span>{isEn ? 'Search hotels' : 'Cari hotel'}</span>
                 </button>
               </div>
 
-              {/* Search Popover */}
+              {/* Popover */}
               {activePopover && (
                 <div className="absolute left-0 right-0 md:left-4 md:right-auto md:w-[440px] bottom-full mb-3 z-50 bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-5 shadow-[var(--shadow-float)] space-y-3 aegora-fade-in-up">
                   <div className="flex items-center justify-between">
                     <p className="font-serif text-xl font-semibold text-[var(--text)]">
                       {activePopover === 'dest'
                         ? isEn
-                          ? 'Choose Destination'
-                          : 'Pilih Destinasi'
+                          ? 'Active Destinations'
+                          : 'Destinasi Aktif'
                         : activePopover === 'dates'
                           ? isEn
-                            ? 'Travel Dates'
-                            : 'Tanggal Perjalanan'
-                          : activePopover === 'travelers'
-                            ? isEn
-                              ? 'Number of Travelers'
-                              : 'Jumlah Tamu'
-                            : isEn
-                              ? 'Budget Preference'
-                              : 'Preferensi Anggaran'}
+                            ? 'Stay Dates'
+                            : 'Tanggal Menginap'
+                          : isEn
+                            ? 'Number of Guests'
+                            : 'Jumlah Tamu'}
                     </p>
                     <button
                       type="button"
-                      aria-label={isEn ? 'Close popover' : 'Tutup popover'}
+                      aria-label={isEn ? 'Close popover' : 'Tutup'}
                       onClick={() => setActivePopover(null)}
                       className="w-9 h-9 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text)]"
                     >
@@ -402,23 +348,28 @@ export default function HomeClient() {
                       <button
                         type="button"
                         onClick={() => {
-                          setSearchDest('');
-                          setSelectedCategory('All');
+                          setSelectedSlug('');
+                          setSearchDestText('');
                           setActivePopover(null);
                         }}
                         className={`text-left px-4 py-2.5 rounded-[var(--r-sm)] text-sm font-medium transition ${
-                          searchDest === ''
+                          selectedSlug === '' && searchDestText === ''
                             ? 'bg-[var(--ink)] text-[var(--text-inverse)]'
                             : 'hover:bg-[var(--sand)]/50 text-[var(--text)]'
                         }`}
                       >
-                        {isEn ? 'All Destinations' : 'Semua Destinasi'}
+                        {isEn ? 'All Active Destinations' : 'Semua Destinasi Aktif'}
                       </button>
+
                       {destinationSuggestions.length === 0 ? (
                         <p className="px-4 py-3 text-sm text-[var(--text-muted)]">
-                          {isEn
-                            ? `No destination matching "${searchDest}".`
-                            : `Tidak ada destinasi yang cocok dengan "${searchDest}".`}
+                          {loadingDestinations
+                            ? isEn
+                              ? 'Loading destinations...'
+                              : 'Memuat destinasi...'
+                            : isEn
+                              ? 'No destinations with active hotels match your search.'
+                              : 'Belum ada destinasi dengan hotel aktif yang cocok.'}
                         </p>
                       ) : (
                         destinationSuggestions.map((d) => (
@@ -426,19 +377,20 @@ export default function HomeClient() {
                             key={d.id}
                             type="button"
                             onClick={() => {
-                              setSearchDest(d.name);
-                              setSelectedCategory('All');
+                              setSelectedSlug(d.slug);
+                              setSearchDestText(d.name);
                               setActivePopover(null);
-                              scrollToSection('destinations');
                             }}
                             className={`text-left px-4 py-2.5 rounded-[var(--r-sm)] text-sm font-medium transition flex items-center justify-between gap-2 ${
-                              searchDest === d.name
+                              selectedSlug === d.slug
                                 ? 'bg-[var(--ink)] text-[var(--text-inverse)]'
                                 : 'hover:bg-[var(--sand)]/50 text-[var(--text)]'
                             }`}
                           >
                             <span>{d.name}</span>
-                            <span className="text-xs opacity-70">{d.country}</span>
+                            <span className="text-xs opacity-75">
+                              {d.activeHotelCount} {isEn ? 'hotels' : 'hotel'}
+                            </span>
                           </button>
                         ))
                       )}
@@ -522,197 +474,157 @@ export default function HomeClient() {
                       </div>
                     </div>
                   )}
-
-                  {activePopover === 'budget' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { key: 'any', label: isEn ? 'Any budget' : 'Semua anggaran' },
-                        { key: 'essential', label: isEn ? 'Essential (< 1.5M)' : 'Esensial (< 1,5 Jt)' },
-                        { key: 'signature', label: 'Signature (1,5–2,2 Jt)' },
-                        { key: 'luxury', label: isEn ? 'Ultra-Luxury (> 2.2M)' : 'Mewah (> 2,2 Jt)' },
-                      ].map((b) => (
-                        <button
-                          key={b.key}
-                          type="button"
-                          onClick={() => {
-                            setBudget(b.key as typeof budget);
-                            setActivePopover(null);
-                          }}
-                          className={`px-3.5 py-2.5 rounded-[var(--r-sm)] text-xs font-semibold border transition ${
-                            budget === b.key
-                              ? 'bg-[var(--ink)] text-[var(--text-inverse)] border-[var(--ink)]'
-                              : 'border-[var(--border)] text-[var(--text)] hover:bg-[var(--sand)]/40'
-                          }`}
-                        >
-                          {b.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
 
-            {/* Bottom Showcase Row: 2 Featured Destinations */}
-            <div className="space-y-5">
+            {/* Dynamic Active Destination Quick Cards (DB-backed) */}
+            {destinations.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
-                {DESTINATIONS.slice(0, 2).map((featured) => (
-                  <div
-                    key={featured.id}
+                {destinations.slice(0, 2).map((dest) => (
+                  <Link
+                    key={dest.id}
+                    href={`/destinasi/${encodeURIComponent(dest.slug)}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${travelers}`}
                     className="bg-[var(--surface)] rounded-[var(--r-md)] p-3.5 shadow-[var(--shadow-soft)] aegora-card-hover flex flex-col justify-between gap-3"
                   >
-                    <div className="relative h-48 w-full rounded-[var(--r-sm)] overflow-hidden">
+                    <div className="relative h-44 w-full rounded-[var(--r-sm)] overflow-hidden">
                       <img
-                        src={featured.image}
-                        alt={featured.name}
+                        src={
+                          dest.imageUrl ||
+                          'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=1000&q=80'
+                        }
+                        alt={dest.name}
                         className="w-full h-full object-cover transition duration-300 hover:scale-[1.03]"
                       />
                       <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[var(--surface)]/92 text-[var(--text)] text-[10px] font-semibold uppercase tracking-[0.18em]">
-                        {isEn ? 'FEATURED DESTINATION' : 'DESTINASI UNGGULAN'}
+                        {dest.activeHotelCount} {isEn ? 'ACTIVE HOTELS' : 'HOTEL AKTIF'}
                       </span>
                     </div>
 
                     <div className="px-1 flex items-end justify-between gap-3">
                       <div className="space-y-1 min-w-0">
                         <p className="text-xs font-medium text-[var(--text-muted)]">
-                          {featured.country} · {isEn ? featured.durationEn : featured.durationId}
+                          {dest.country}
+                          {dest.minNightlyRate ? ` · ${isEn ? 'From' : 'Mulai'} ${formatIDR(dest.minNightlyRate)}` : ''}
                         </p>
                         <h3 className="font-serif text-[24px] leading-tight font-semibold text-[var(--text)]">
-                          {featured.name}
+                          {dest.name}
                         </h3>
                         <p className="text-xs text-[var(--text-muted)] line-clamp-2">
-                          {isEn ? featured.descriptionEn : featured.descriptionId}
+                          {isEn ? dest.descriptionEn || dest.description : dest.description}
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        aria-label={isEn ? `View ${featured.name}` : `Lihat detail ${featured.name}`}
-                        onClick={() => setActiveDestination(featured)}
-                        className="w-11 h-11 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] flex items-center justify-center shrink-0 transition"
-                      >
+                      <span className="w-11 h-11 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] flex items-center justify-center shrink-0">
                         <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                      </button>
+                      </span>
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Sections Below Hero (Section 4.6) */}
+      {/* Main Content */}
       <main className="flex-1">
-        {/* 1. Popular Destinations */}
-        <section
-          id="destinations"
-          className="scroll-mt-24 py-14 xl:py-24 px-4 md:px-8 xl:px-12"
-        >
+        {/* Dynamic Partner Destinations Grid */}
+        <section id="destinations" className="scroll-mt-24 py-14 xl:py-20 px-4 md:px-8 xl:px-12">
           <div className="max-w-[1280px] mx-auto space-y-10">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="space-y-2">
                 <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
-                  {isEn ? 'POPULAR DESTINATIONS' : 'DESTINASI POPULER'}
+                  {isEn ? 'DESTINATIONS WITH ACTIVE HOTELS' : 'DESTINASI DENGAN HOTEL AKTIF'}
                 </p>
                 <h2 className="font-serif font-medium text-[30px] md:text-[40px] leading-[1.15] text-[var(--text)]">
                   {isEn ? (
                     <>
-                      Places <span className="italic text-[var(--bronze)]">worth</span> the journey
+                      Curated destinations <span className="italic text-[var(--bronze)]">ready to book</span>
                     </>
                   ) : (
                     <>
-                      Tempat <span className="italic text-[var(--bronze)]">yang layak</span> dituju
+                      Destinasi kurasi <span className="italic text-[var(--bronze)]">siap dipesan</span>
                     </>
                   )}
                 </h2>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {(['All', 'Coastal Cliffs', 'Island Villas', 'Heritage'] as const).map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(cat);
-                      setSearchDest('');
-                    }}
-                    className={`px-4 py-2 rounded-full text-sm font-medium transition border ${
-                      selectedCategory === cat
-                        ? 'bg-[var(--ink)] text-[var(--text-inverse)] border-[var(--ink)]'
-                        : 'bg-[var(--surface)] text-[var(--text)] border-[var(--border)] hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    {categoryLabels[cat]}
-                  </button>
-                ))}
-              </div>
+              <Link
+                href="/search"
+                className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--ink)] hover:text-[var(--bronze)] transition"
+              >
+                <span>{isEn ? 'View All Partner Hotels' : 'Lihat Semua Hotel Mitra'}</span>
+                <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
+              </Link>
             </div>
 
-            {filteredDestinations.length === 0 ? (
+            {loadingDestinations ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {[1, 2].map((skeleton) => (
+                  <div key={skeleton} className="h-72 rounded-[var(--r-md)] bg-[var(--sand)] animate-pulse" />
+                ))}
+              </div>
+            ) : destinations.length === 0 ? (
               <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-12 text-center space-y-4">
                 <Compass className="w-10 h-10 text-[var(--bronze)] mx-auto" strokeWidth={1.5} />
-                <p className="text-base text-[var(--text-muted)]">
+                <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">
+                  {isEn ? 'No partner hotels available yet' : 'Belum ada hotel mitra aktif saat ini'}
+                </h3>
+                <p className="text-sm text-[var(--text-muted)] max-w-md mx-auto">
                   {isEn
-                    ? 'No destinations match your current search filters.'
-                    : 'Tidak ada destinasi yang cocok dengan filter pencarian Anda saat ini.'}
+                    ? 'Partner properties are onboarding now. Check back soon or apply to list your hotel.'
+                    : 'Properti mitra sedang dalam proses verifikasi. Cek kembali nanti atau daftarkan hotel Anda.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('All');
-                    setBudget('any');
-                    setSearchDest('');
-                  }}
-                  className="h-12 px-6 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-sm font-semibold"
-                >
-                  {isEn ? 'Show All Destinations' : 'Tampilkan Semua Destinasi'}
-                </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-                {filteredDestinations.map((dest) => (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {destinations.map((dest) => (
                   <article
                     key={dest.id}
-                    className="bg-[var(--surface)] rounded-[var(--r-md)] p-3 shadow-[var(--shadow-soft)] aegora-card-hover flex flex-col justify-between gap-3"
+                    className="bg-[var(--surface)] rounded-[var(--r-md)] p-3.5 shadow-[var(--shadow-soft)] aegora-card-hover flex flex-col justify-between gap-3"
                   >
                     <div className="relative aspect-[4/3] rounded-[var(--r-sm)] overflow-hidden">
                       <img
-                        src={dest.image}
+                        src={
+                          dest.imageUrl ||
+                          'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=1000&q=80'
+                        }
                         alt={dest.name}
-                        loading="lazy"
                         className="w-full h-full object-cover transition duration-300 hover:scale-[1.03]"
                       />
+                      <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[var(--surface)]/92 text-[var(--text)] text-[10px] font-semibold uppercase tracking-[0.16em]">
+                        {dest.activeHotelCount} {isEn ? 'Hotels Available' : 'Hotel Tersedia'}
+                      </span>
                     </div>
 
                     <div className="px-1.5 pb-1.5 space-y-2 flex-1 flex flex-col justify-between">
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                          <span>{dest.country}</span>
-                          <span>{isEn ? dest.durationEn : dest.durationId}</span>
-                        </div>
-                        <h3 className="font-serif text-[22px] leading-snug font-semibold text-[var(--text)]">
+                        <p className="text-xs font-medium text-[var(--text-muted)]">{dest.country}</p>
+                        <h3 className="font-serif text-[24px] leading-snug font-semibold text-[var(--text)]">
                           {dest.name}
                         </h3>
                         <p className="text-sm text-[var(--text-muted)] line-clamp-2">
-                          {isEn ? dest.descriptionEn : dest.descriptionId}
+                          {isEn ? dest.descriptionEn || dest.description : dest.description}
                         </p>
                       </div>
 
-                      <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="text-xs font-semibold text-[var(--text)] leading-snug block">
-                            {isEn ? dest.priceEn : dest.priceId}
+                      <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-3">
+                        <div>
+                          <span className="block text-[11px] uppercase tracking-[0.12em] text-[var(--text-muted)]">
+                            {isEn ? 'Starting from' : 'Mulai dari'}
+                          </span>
+                          <span className="text-sm font-semibold text-[var(--text)]">
+                            {dest.minNightlyRate ? `${formatIDR(dest.minNightlyRate)} / ${isEn ? 'night' : 'malam'}` : '-'}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          aria-label={isEn ? `Details for ${dest.name}` : `Detail ${dest.name}`}
-                          onClick={() => setActiveDestination(dest)}
-                          className="w-11 h-11 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] flex items-center justify-center shrink-0 transition"
+                        <Link
+                          href={`/destinasi/${encodeURIComponent(dest.slug)}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${travelers}`}
+                          aria-label={isEn ? `View hotels in ${dest.name}` : `Lihat hotel di ${dest.name}`}
+                          className="h-11 px-4 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
                         >
-                          <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                        </button>
+                          <span>{isEn ? 'View Hotels' : 'Lihat Hotel'}</span>
+                          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        </Link>
                       </div>
                     </div>
                   </article>
@@ -722,389 +634,89 @@ export default function HomeClient() {
           </div>
         </section>
 
-        {/* 2. Curated Tours (Horizontal TourCards, Tide Suite style) */}
-        <section id="tours" className="scroll-mt-24 py-14 xl:py-24 bg-[var(--sand)] px-4 md:px-8 xl:px-12">
-          <div className="max-w-[1280px] mx-auto space-y-10">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="space-y-2">
-                <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--text-muted)]">
-                  {isEn ? 'CURATED TOURS & SUITES' : 'TUR & SUITE KURASI'}
-                </p>
-                <h2 className="font-serif font-medium text-[30px] md:text-[40px] leading-[1.15] text-[var(--text)]">
-                  {isEn ? (
-                    <>
-                      Journeys <span className="italic">thoughtfully</span> planned
-                    </>
-                  ) : (
-                    <>
-                      Perjalanan <span className="italic">terencana</span> penuh makna
-                    </>
-                  )}
-                </h2>
-              </div>
-              <Link
-                href="/chat"
-                className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text)] hover:text-[var(--ink-hover)]"
-              >
-                <span>{isEn ? 'Plan Itinerary in Chat' : 'Konsultasi Itinerary di Chat'}</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-              </Link>
-            </div>
-
-            <div className="space-y-5">
-              {CURATED_TOURS.map((tour) => (
+        {/* Platform Architecture Value Band (Replaces static Tours & Experiences marketing blocks) */}
+        <section className="py-14 xl:py-20 bg-[var(--sand)] px-4 md:px-8 xl:px-12">
+          <div className="max-w-[1280px] mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[
+              {
+                icon: ShieldCheck,
+                title: isEn ? 'PDF-Verified Hotel Facts' : 'Fakta Hotel Terverifikasi PDF',
+                desc: isEn
+                  ? 'Every property amenities list, check-in hour, and cancellation policy is verified from partner fact sheets.'
+                  : 'Seluruh fasilitas properti, jam check-in, dan kebijakan pembatalan terverifikasi langsung dari dokumen mitra.',
+              },
+              {
+                icon: MapPin,
+                title: isEn ? 'Exact Map Distances' : 'Jarak Peta yang Presisi',
+                desc: isEn
+                  ? 'Compare partner hotels side-by-side on OpenStreetMap with calculated distance from each destination center.'
+                  : 'Bandingkan lokasi hotel mitra di peta interaktif lengkap dengan jarak pasti menuju pusat destinasi.',
+              },
+              {
+                icon: Building2,
+                title: isEn ? '15-Minute Instant Room Hold' : 'Kunci Kamar Instan 15 Menit',
+                desc: isEn
+                  ? 'Lock your selected nightly rate across all stay dates for 15 minutes while completing payment details.'
+                  : 'Kunci kamar dan tarif malam pilihan Anda selama 15 menit penuh sambil menyelesaikan detail pemesanan.',
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
                 <div
-                  key={tour.id}
-                  className="bg-[var(--surface)] rounded-[var(--r-md)] p-4 md:p-5 shadow-[var(--shadow-soft)] aegora-card-hover grid grid-cols-1 md:grid-cols-12 gap-5 items-center"
+                  key={item.title}
+                  className="bg-[var(--surface)] rounded-[var(--r-md)] p-6 shadow-[var(--shadow-soft)] space-y-3"
                 >
-                  <div className="md:col-span-4 aspect-[4/3] md:aspect-[16/10] rounded-[var(--r-sm)] overflow-hidden">
-                    <img
-                      src={tour.image}
-                      alt={isEn ? tour.titleEn : tour.titleId}
-                      loading="lazy"
-                      className="w-full h-full object-cover transition duration-300 hover:scale-[1.03]"
-                    />
-                  </div>
-                  <div className="md:col-span-6 space-y-2">
-                    <span className="inline-block text-xs font-semibold uppercase tracking-[0.16em] text-[var(--bronze)]">
-                      {isEn ? tour.durationEn : tour.durationId}
-                    </span>
-                    <h3 className="font-serif text-[26px] font-semibold text-[var(--text)] leading-tight">
-                      {isEn ? tour.titleEn : tour.titleId}
-                    </h3>
-                    <p className="text-xs font-medium text-[var(--text-muted)]">
-                      {isEn ? tour.subtitleEn : tour.subtitleId}
-                    </p>
-                    <p className="text-sm text-[var(--text-muted)] leading-relaxed">
-                      {isEn ? tour.descriptionEn : tour.descriptionId}
-                    </p>
-                  </div>
-                  <div className="md:col-span-2 flex md:flex-col items-center md:items-end justify-between gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-[var(--border)]">
-                    <div className="md:text-right">
-                      <span className="block text-[11px] text-[var(--text-muted)]">
-                        {isEn ? 'Starting from' : 'Mulai dari'}
-                      </span>
-                      <span className="font-serif text-xl font-semibold text-[var(--text)]">
-                        {isEn ? tour.priceEn : tour.priceId}
-                      </span>
-                    </div>
-                    <Link
-                      href={`/chat?new=1&prompt=${encodeURIComponent(isEn ? tour.promptEn : tour.promptId)}`}
-                      aria-label={isEn ? `Book ${tour.titleEn}` : `Pesan ${tour.titleId}`}
-                      className="h-11 px-5 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center gap-2 transition"
-                    >
-                      <span>{isEn ? 'Book' : 'Pesan'}</span>
-                      <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 3. Experiences (Asymmetric grid) */}
-        <section id="experiences" className="scroll-mt-24 py-14 xl:py-24 px-4 md:px-8 xl:px-12">
-          <div className="max-w-[1280px] mx-auto space-y-10">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="space-y-2">
-                <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
-                  {isEn ? 'CURATED EXPERIENCES' : 'PENGALAMAN KURASI'}
-                </p>
-                <h2 className="font-serif font-medium text-[30px] md:text-[40px] leading-[1.15] text-[var(--text)]">
-                  {isEn ? (
-                    <>
-                      Moments <span className="italic text-[var(--bronze)]">that stay</span>
-                    </>
-                  ) : (
-                    <>
-                      Momen <span className="italic text-[var(--bronze)]">yang tinggal</span> lama
-                    </>
-                  )}
-                </h2>
-              </div>
-              <Link
-                href="/chat"
-                className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text)] hover:text-[var(--bronze)]"
-              >
-                <span>{isEn ? 'Order Room & Dining Service' : 'Pesan Layanan Kamar & Dining'}</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-              <Link
-                href={`/chat?new=1&prompt=${encodeURIComponent(
-                  isEn
-                    ? 'I would like to order dinner from The Verandah Restaurant to my room'
-                    : 'Saya ingin memesan makan malam dari The Verandah Restaurant ke kamar'
-                )}`}
-                className="md:col-span-7 relative min-h-[340px] rounded-[var(--r-lg)] overflow-hidden shadow-[var(--shadow-soft)] aegora-card-hover flex flex-col justify-end p-7"
-              >
-                <img
-                  src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1100&q=80"
-                  alt="The Verandah Fine Dining"
-                  loading="lazy"
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0"
-                  style={{ background: 'linear-gradient(180deg, transparent 25%, rgba(38,35,29,0.82) 100%)' }}
-                />
-                <div className="relative z-10 text-[var(--text-inverse)] space-y-2 max-w-md">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze-light)]">
-                    {isEn ? 'THE VERANDAH DINING · FOLIO BILLING' : 'KULINER THE VERANDAH · TAGIHAN FOLIO'}
+                  <span className="w-12 h-12 rounded-full bg-[var(--canvas)] border border-[var(--border)] text-[var(--bronze)] flex items-center justify-center">
+                    <Icon className="w-5 h-5" strokeWidth={1.5} />
                   </span>
-                  <h3 className="font-serif text-[28px] font-semibold leading-tight">
-                    {isEn ? 'In-Room Artisanal Gastronomy' : 'Gastronomi Artisanal ke Kamar'}
+                  <h3 className="font-serif text-[24px] font-semibold text-[var(--text)] leading-snug">
+                    {item.title}
                   </h3>
-                  <p className="text-sm text-[var(--text-inverse)]/85">
-                    {isEn
-                      ? 'Truffle Fried Rice, Wagyu Ribeye MB7+, and High Tea Set billed directly to your room folio.'
-                      : 'Nasi Goreng Truffle, Wagyu Ribeye MB7+, hingga High Tea Set langsung masuk tagihan folio kamar.'}
-                  </p>
+                  <p className="text-sm text-[var(--text-muted)] leading-relaxed">{item.desc}</p>
                 </div>
-              </Link>
-
-              <div className="md:col-span-5 grid grid-cols-1 gap-6">
-                <Link
-                  href={`/chat?new=1&prompt=${encodeURIComponent(
-                    isEn
-                      ? 'I would like to reserve Aegora Spa Royal Balinese Massage'
-                      : 'Saya ingin reservasi Aegora Spa Royal Balinese Massage'
-                  )}`}
-                  className="relative min-h-[160px] rounded-[var(--r-md)] overflow-hidden shadow-[var(--shadow-soft)] aegora-card-hover flex flex-col justify-end p-5"
-                >
-                  <img
-                    src="https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=900&q=80"
-                    alt="Aegora Spa & Wellness"
-                    loading="lazy"
-                    className="absolute inset-0 w-full h-full object-cover"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0"
-                    style={{ background: 'linear-gradient(180deg, transparent 10%, rgba(38,35,29,0.84) 100%)' }}
-                  />
-                  <div className="relative z-10 text-[var(--text-inverse)]">
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--bronze-light)]">
-                      {isEn ? 'HOLISTIC WELLNESS' : 'RELAKSASI HOLISTIK'}
-                    </span>
-                    <h3 className="font-serif text-xl font-semibold">
-                      {isEn ? 'Aegora Cliffside Spa & Ritual' : 'Ritual & Spa Tebing Aegora'}
-                    </h3>
-                  </div>
-                </Link>
-
-                <Link
-                  href="/chat"
-                  className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-5 shadow-[var(--shadow-soft)] aegora-card-hover flex items-center justify-between gap-4"
-                >
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--bronze)]">
-                      {isEn ? '24/7 VOICE & CHAT CONCIERGE' : 'CONCIERGE SUARA & CHAT 24/7'}
-                    </span>
-                    <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">
-                      {isEn ? 'Speak Directly with AI Concierge' : 'Bicara Langsung dengan AI Concierge'}
-                    </h3>
-                    <p className="text-sm text-[var(--text-muted)]">
-                      {isEn
-                        ? 'Request towels, book rooms, or start an HD voice call anytime.'
-                        : 'Minta handuk, pesan kamar, atau panggilan suara HD kapan saja.'}
-                    </p>
-                  </div>
-                  <span className="w-12 h-12 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] flex items-center justify-center shrink-0">
-                    <MessageSquare className="w-5 h-5" strokeWidth={1.5} />
-                  </span>
-                </Link>
-              </div>
-            </div>
+              );
+            })}
           </div>
         </section>
 
-        {/* 4. Why Us (3 points on sand) */}
-        <section id="about" className="scroll-mt-24 py-14 xl:py-24 bg-[var(--sand)] px-4 md:px-8 xl:px-12">
-          <div className="max-w-[1280px] mx-auto space-y-10">
-            <div className="max-w-2xl space-y-2">
-              <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--text-muted)]">
-                {isEn ? 'WHY AEGORA' : 'MENGAPA AEGORA'}
+        {/* Concierge & Partner Callout Band */}
+        <section className="py-14 xl:py-20 px-4 md:px-8 xl:px-12">
+          <div className="max-w-[1280px] mx-auto bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-lg)] p-8 md:p-12 shadow-[var(--shadow-soft)] flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-2 max-w-xl">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
+                {isEn ? 'HELP & PARTNER NETWORK' : 'BANTUAN & JARINGAN MITRA'}
               </p>
-              <h2 className="font-serif font-medium text-[30px] md:text-[40px] leading-[1.15] text-[var(--text)]">
-                {isEn ? (
-                  <>
-                    Hospitality <span className="italic">crafted</span> for stillness
-                  </>
-                ) : (
-                  <>
-                    Keramahan <span className="italic">dirancang</span> untuk ketenangan
-                  </>
-                )}
+              <h2 className="font-serif text-3xl md:text-4xl font-medium text-[var(--text)]">
+                {isEn
+                  ? 'Need stay assistance or listing your hotel?'
+                  : 'Butuh bantuan menginap atau mendaftarkan hotel?'}
               </h2>
+              <p className="text-sm text-[var(--text-muted)]">
+                {isEn
+                  ? 'Access 24/7 AI Concierge support, inspect your active bookings in My Bookings, or join Aegora as a hotel partner.'
+                  : 'Gunakan AI Concierge 24/7, cek status reservasi di Booking Saya, atau daftarkan properti Anda menjadi mitra Aegora.'}
+              </p>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {[
-                {
-                  icon: Compass,
-                  title: isEn ? 'Golden Hour Coastal Sanctuaries' : 'Suaka Pesisir Senja Keemasan',
-                  desc: isEn
-                    ? 'Every suite and coastal cliff destination is handpicked for calm horizons and unhurried beauty.'
-                    : 'Setiap suite dan destinasi tebing pesisir dipilih secara kuratorial demi pemandangan laut terbaik dan ketenangan penuh.',
-                },
-                {
-                  icon: Sparkles,
-                  title: isEn ? 'Personal AI & Voice Concierge 24/7' : 'AI & Voice Concierge Pribadi 24/7',
-                  desc: isEn
-                    ? 'Housekeeping requests, The Verandah orders, and Duty Manager escalations are handled in seconds.'
-                    : 'Permintaan housekeeping, menu The Verandah, hingga eskalasi Duty Manager tertangani dalam hitungan detik.',
-                },
-                {
-                  icon: Calendar,
-                  title: isEn ? 'Seamless Folio & Booking Guard' : 'Folio Otomatis & Konfirmasi Booking',
-                  desc: isEn
-                    ? 'Room charges sync neatly to your folio, with repeat-booking confirmation and full history in your profile.'
-                    : 'Semua tagihan kamar tercatat rapi ke folio, lengkap dengan konfirmasi pemesanan ulang dan riwayat di profil Anda.',
-                },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <div
-                    key={item.title}
-                    className="bg-[var(--surface)] rounded-[var(--r-md)] p-6 shadow-[var(--shadow-soft)] space-y-3"
-                  >
-                    <span className="w-12 h-12 rounded-full bg-[var(--canvas)] border border-[var(--border)] text-[var(--bronze)] flex items-center justify-center">
-                      <Icon className="w-5 h-5" strokeWidth={1.5} />
-                    </span>
-                    <h3 className="font-serif text-[24px] font-semibold text-[var(--text)] leading-snug">
-                      {item.title}
-                    </h3>
-                    <p className="text-sm text-[var(--text-muted)] leading-relaxed">{item.desc}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* 5. CTA Band */}
-        <section id="contact" className="scroll-mt-24 pb-16 xl:pb-24 px-4 md:px-8 xl:px-12">
-          <div className="max-w-[1280px] mx-auto">
-            <div className="relative rounded-[var(--r-lg)] overflow-hidden shadow-[var(--shadow-float)] p-8 md:p-14 min-h-[340px] flex items-center">
-              <img
-                src="https://images.unsplash.com/photo-1582719508461-905c673771fd?auto=format&fit=crop&w=1400&q=80"
-                alt={isEn ? 'Infinity pool overlooking the ocean at sunset' : 'Kolam infinity menghadap laut saat senja'}
-                loading="lazy"
-                className="absolute inset-0 w-full h-full object-cover"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0"
-                style={{
-                  background:
-                    'linear-gradient(90deg, rgba(246,239,228,.95) 0%, rgba(246,239,228,.80) 50%, rgba(246,239,228,.25) 100%)',
-                }}
-              />
-              <div className="relative z-10 max-w-xl space-y-5">
-                <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[var(--bronze)]">
-                  {isEn ? 'BEGIN YOUR STAY' : 'MULAI MENGINAP'}
-                </p>
-                <h2 className="font-serif font-medium text-[34px] md:text-[48px] leading-[1.08] text-[var(--text)]">
-                  {isEn ? (
-                    <>
-                      Let&apos;s craft your <span className="italic text-[var(--bronze)]">golden hour</span> stay
-                    </>
-                  ) : (
-                    <>
-                      Mari rangkai <span className="italic text-[var(--bronze)]">senja keemasan</span> Anda
-                    </>
-                  )}
-                </h2>
-                <p className="text-base text-[var(--text-muted)] max-w-md">
-                  {isEn
-                    ? 'Connect directly with Aegora AI Concierge for room reservations, airport transfers, or tailored travel plans.'
-                    : 'Terhubung langsung dengan Aegora AI Concierge untuk reservasi kamar, penjemputan bandara, atau rencana perjalanan personal Anda.'}
-                </p>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Link
-                    href="/chat"
-                    className="h-12 px-6 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center gap-2.5 transition"
-                  >
-                    <span>{isEn ? 'Book a Journey' : 'Pesan Perjalanan'}</span>
-                    <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                  </Link>
-                  <Link
-                    href="/profile"
-                    className="h-12 px-6 rounded-full border border-[var(--ink)] text-[var(--text)] hover:bg-[var(--surface)]/80 text-sm font-semibold inline-flex items-center transition"
-                  >
-                    {isEn ? 'View My Bookings' : 'Lihat Booking Saya'}
-                  </Link>
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <Link
+                href="/chat"
+                className="h-12 px-6 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center gap-2 transition"
+              >
+                <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
+                <span>{isEn ? 'Help & AI Concierge' : 'Bantuan & AI Concierge'}</span>
+              </Link>
+              <Link
+                href="/become-a-partner"
+                className="h-12 px-6 rounded-full border border-[var(--ink)] text-[var(--text)] hover:bg-[var(--sand)]/40 text-sm font-semibold inline-flex items-center transition"
+              >
+                {isEn ? 'Become a Partner' : 'Daftar Mitra Hotel'}
+              </Link>
             </div>
           </div>
         </section>
       </main>
 
       <PublicFooter />
-
-      {/* Destination Detail Modal */}
-      {activeDestination && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-[rgba(38,35,29,0.5)] backdrop-blur-xs">
-          <div className="w-full max-w-xl bg-[var(--surface)] rounded-[var(--r-lg)] overflow-hidden shadow-[var(--shadow-float)] aegora-fade-in-up">
-            <div className="relative aspect-[16/9]">
-              <img src={activeDestination.image} alt={activeDestination.name} className="w-full h-full object-cover" />
-              <button
-                type="button"
-                aria-label={isEn ? 'Close destination details' : 'Tutup detail destinasi'}
-                onClick={() => setActiveDestination(null)}
-                className="absolute top-4 right-4 w-11 h-11 rounded-full bg-[var(--surface)]/95 text-[var(--text)] flex items-center justify-center shadow-md"
-              >
-                <X className="w-5 h-5" strokeWidth={1.5} />
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--bronze)]">
-                    {activeDestination.country} · {isEn ? activeDestination.durationEn : activeDestination.durationId}
-                  </span>
-                  <h3 className="font-serif text-3xl font-semibold text-[var(--text)]">{activeDestination.name}</h3>
-                </div>
-                <span className="font-serif text-base font-semibold text-[var(--text)] text-right max-w-[220px]">
-                  {isEn ? activeDestination.priceEn : activeDestination.priceId}
-                </span>
-              </div>
-              <p className="text-sm text-[var(--text-muted)] leading-relaxed">
-                {isEn ? activeDestination.descriptionEn : activeDestination.descriptionId}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {(isEn ? activeDestination.highlightsEn : activeDestination.highlightsId).map((h) => (
-                  <span
-                    key={h}
-                    className="px-3 py-1.5 rounded-full bg-[var(--canvas)] border border-[var(--border)] text-xs font-medium text-[var(--text)]"
-                  >
-                    {h}
-                  </span>
-                ))}
-              </div>
-              <div className="pt-2 flex flex-wrap gap-3">
-                <Link
-                  href={`/chat?new=1&prompt=${encodeURIComponent(
-                    isEn
-                      ? `I would like to book a stay or journey to ${activeDestination.name} for ${travelers} travelers (${checkIn} to ${checkOut})`
-                      : `Saya ingin memesan kamar atau paket perjalanan ke ${activeDestination.name} untuk ${travelers} tamu (${checkIn} s/d ${checkOut})`
-                  )}`}
-                  className="flex-1 h-12 px-6 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
-                >
-                  <span>{isEn ? 'Book via AI Concierge' : 'Pesan via AI Concierge'}</span>
-                  <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

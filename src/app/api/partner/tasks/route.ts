@@ -98,12 +98,33 @@ export async function PATCH(req: Request) {
       .update(updatePayload)
       .eq('id', id)
       .eq('hotel_id', where.hotelId)
-      .select('id, task_code, department, status')
+      .select('id, task_code, department, title, room_number, conversation_id, status')
       .maybeSingle();
 
     if (error) throw error;
     if (!updated) {
       return NextResponse.json({ error: 'Task not found in this hotel.' }, { status: 404 });
+    }
+
+    // Automatically notify the guest in chat when a staff member marks their task `Complete`
+    if (action === 'complete' && updated.conversation_id) {
+      const nowIso = new Date().toISOString();
+      const deptLabel = String(updated.department || 'Hotel').toUpperCase();
+      const roomLabel = updated.room_number ? ` (Kamar ${updated.room_number})` : '';
+      const notifyMsg = `Update Layanan [${updated.task_code}]: Permintaan "${updated.title}"${roomLabel} telah selesai ditangani oleh tim ${deptLabel} kami. Terima kasih telah menginap bersama kami!`;
+
+      await Promise.all([
+        supabase.from('messages').insert({
+          conversation_id: updated.conversation_id,
+          role: 'assistant',
+          content: notifyMsg,
+          updated_at: nowIso,
+        }),
+        supabase
+          .from('conversations')
+          .update({ updated_at: nowIso })
+          .eq('id', updated.conversation_id),
+      ]);
     }
 
     await recordAuditLog({

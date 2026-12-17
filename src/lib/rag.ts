@@ -264,6 +264,55 @@ export async function extractStructuredHotelData(
 }
 
 /**
+ * System-level tenant-isolated vector retrieval on `document_chunks`.
+ * ALWAYS enforces `.eq('hotel_id', hotelId)` at the database query layer —
+ * never relies on LLM prompt instructions alone for tenant isolation.
+ */
+export async function retrieveHotelChunksScoped(
+  hotelId: number,
+  query: string,
+  topK = 4
+): Promise<{ chunkIndex: number; score: number; content: string; hotelId: number }[]> {
+  if (!Number.isInteger(hotelId) || hotelId <= 0) {
+    return [];
+  }
+  const supabase = getSupabaseAdmin();
+  const { data: liveDocs } = await supabase
+    .from('hotel_documents')
+    .select('id')
+    .eq('hotel_id', hotelId)
+    .eq('is_live', true)
+    .eq('status', 'approved');
+
+  const liveDocIds = (liveDocs || []).map((d) => d.id);
+  if (liveDocIds.length === 0) {
+    return [];
+  }
+
+  const { data: chunks } = await supabase
+    .from('document_chunks')
+    .select('hotel_id, chunk_index, content, embedding')
+    .eq('hotel_id', hotelId)
+    .in('document_id', liveDocIds);
+
+  if (!chunks || chunks.length === 0) {
+    return [];
+  }
+
+  const qEmb = await generateEmbedding(query);
+  return chunks
+    .filter((c) => Number(c.hotel_id) === hotelId)
+    .map((c) => ({
+      hotelId: Number(c.hotel_id),
+      chunkIndex: c.chunk_index,
+      content: c.content,
+      score: cosineSimilarity(qEmb, Array.isArray(c.embedding) ? (c.embedding as number[]) : []),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topK);
+}
+
+/**
  * Queries RAG strictly scoped to a single `hotelId` and its live approved PDF chunks,
  * plus committed `HotelProfile`, `Room`, and `Service` records.
  */
@@ -278,37 +327,15 @@ export async function queryHotelRag(
 }> {
   const supabase = getSupabaseAdmin();
 
-  const [hotelRes, profileRes, roomsRes, servicesRes, liveDocsRes] = await Promise.all([
+  const [hotelRes, profileRes, roomsRes, servicesRes, matchedChunks] = await Promise.all([
     supabase.from('hotels').select('id, name').eq('id', hotelId).maybeSingle(),
     supabase.from('hotel_profiles').select('*').eq('hotel_id', hotelId).maybeSingle(),
     supabase.from('rooms').select('name, category, price_per_night, capacity, total_units, bed_type').eq('hotel_id', hotelId),
     supabase.from('services').select('category, name, price, operating_hours, description').eq('hotel_id', hotelId).eq('is_active', true),
-    supabase.from('hotel_documents').select('id').eq('hotel_id', hotelId).eq('is_live', true).eq('status', 'approved'),
+    retrieveHotelChunksScoped(hotelId, query, 4),
   ]);
 
   const hotelName = hotelRes.data?.name || `Hotel #${hotelId}`;
-  const liveDocIds = (liveDocsRes.data || []).map((d) => d.id);
-
-  let matchedChunks: { chunkIndex: number; score: number; content: string }[] = [];
-  if (liveDocIds.length > 0) {
-    const { data: chunks } = await supabase
-      .from('document_chunks')
-      .select('chunk_index, content, embedding')
-      .eq('hotel_id', hotelId)
-      .in('document_id', liveDocIds);
-
-    if (chunks && chunks.length > 0) {
-      const qEmb = await generateEmbedding(query);
-      matchedChunks = chunks
-        .map((c) => ({
-          chunkIndex: c.chunk_index,
-          content: c.content,
-          score: cosineSimilarity(qEmb, Array.isArray(c.embedding) ? (c.embedding as number[]) : []),
-        }))
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 4);
-    }
-  }
 
   const profile = profileRes.data;
   const rooms = roomsRes.data || [];

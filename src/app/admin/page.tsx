@@ -38,12 +38,67 @@ interface TaskItem {
   createdAt: string;
 }
 
+interface BookingReceiptInfo {
+  receiptNumber: string;
+  type: string;
+  pdfUrl: string;
+  qrToken: string;
+  checkedInAt: string | null;
+}
+
 interface BookingItem {
   id: number;
   bookingCode: string;
   guestName: string;
+  guestEmail: string | null;
+  guestPhone: string;
   roomType: string;
+  checkInDate: string;
+  checkOutDate: string;
+  totalAmount: number;
   status: string;
+  paymentMethod: string | null;
+  paymentStatus: string | null;
+  receipts: BookingReceiptInfo[];
+}
+
+interface PartnerFinanceTransaction {
+  id: number;
+  bookingCode: string;
+  guestName: string;
+  roomType: string;
+  midtransOrderId: string;
+  method: string;
+  grossAmount: number;
+  hotelShare: number;
+  aegoraCommission: number;
+  mdrFee: number;
+  commissionPercent: number;
+  payoutMode: string;
+  manualPayoutStatus: string | null;
+  status: string;
+  paidAt: string | null;
+  refundAmount: number;
+}
+
+interface PartnerFinanceResponse {
+  hotel: {
+    id: number;
+    name: string;
+    commissionPercent: number;
+    midtransMerchantId: string | null;
+    payoutMode: 'midtrans_split' | 'manual_ledger';
+  };
+  summary: {
+    totalGross: number;
+    totalNetPayout: number;
+    totalCommission: number;
+    totalMdrFee: number;
+    totalRefunded: number;
+    pendingManualPayout: number;
+    settledCount: number;
+  };
+  transactions: PartnerFinanceTransaction[];
 }
 
 interface OrderItem {
@@ -118,7 +173,10 @@ export default function AdminDashboardPage() {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [counters, setCounters] = useState<Record<string, number>>({});
   const [bookings, setBookings] = useState<BookingItem[]>([]);
+  const [bookingNotifications, setBookingNotifications] = useState<{ id: number; title: string; description: string }[]>([]);
+  const [qrScanInput, setQrScanInput] = useState('');
   const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [financeData, setFinanceData] = useState<PartnerFinanceResponse | null>(null);
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const [currentDevice, setCurrentDevice] = useState<{ id: number; name: string; department: string; isPrimary: boolean } | null>(null);
   const [sensitiveUnlocked, setSensitiveUnlocked] = useState(false);
@@ -185,6 +243,7 @@ export default function AdminDashboardPage() {
     setTasks(nextTasks);
     setCounters(tasksJson?.counters || {});
     setBookings(bookingsJson?.bookings || []);
+    setBookingNotifications(bookingsJson?.notifications || []);
     setAiPersona(settingsJson?.aiPersona || 'jakarta_business');
     setDevices(devicesJson?.devices || []);
     setCurrentDevice(dev);
@@ -192,10 +251,17 @@ export default function AdminDashboardPage() {
     setConversations(convsJson?.conversations || []);
 
     if (devicesJson?.sensitiveUnlocked) {
-      const ordRes = await fetch('/api/partner/orders');
+      const [ordRes, finRes] = await Promise.all([
+        fetch('/api/partner/orders'),
+        fetch('/api/partner/finance'),
+      ]);
       if (ordRes.ok) {
         const ordJson = await ordRes.json();
         setOrders(ordJson?.orders || []);
+      }
+      if (finRes.ok) {
+        const finJson = (await finRes.json()) as PartnerFinanceResponse;
+        setFinanceData(finJson);
       }
     }
 
@@ -307,6 +373,24 @@ export default function AdminDashboardPage() {
       body: JSON.stringify({ aiPersona: persona }),
     });
     setBanner('AI Concierge persona updated.');
+  };
+
+  const handleQrCheckIn = async (codeOrToken: string) => {
+    const clean = codeOrToken.trim();
+    if (!clean) return;
+    const res = await fetch('/api/partner/receipts/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codeOrToken: clean }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setBanner(json.error || 'QR Check-In failed.');
+      return;
+    }
+    setQrScanInput('');
+    setBanner(`Checked in ${json.guestName} (${json.bookingCode}) via Receipt ${json.receiptNumber}.`);
+    void loadAll();
   };
 
   if (loading) {
@@ -503,18 +587,101 @@ export default function AdminDashboardPage() {
 
         {/* BOOKINGS TAB */}
         {activeTab === 'bookings' && (
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)]">
-            {bookings.map((b) => (
-              <div key={b.id} className="p-4 flex items-center justify-between gap-4 text-sm">
-                <div>
-                  <p className="font-semibold text-[var(--text)]">
-                    {b.bookingCode} · {b.guestName}
+          <div className="space-y-4">
+            {bookingNotifications.length > 0 && (
+              <div className="rounded-[var(--r-md)] bg-[var(--bronze)]/15 border border-[var(--bronze)]/40 p-4 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bronze)]">
+                  New Confirmed Payment Notifications ({bookingNotifications.length})
+                </p>
+                {bookingNotifications.map((n) => (
+                  <p key={n.id} className="text-xs text-[var(--text)]">
+                    <strong>{n.title}</strong> — {n.description}
                   </p>
-                  <p className="text-xs text-[var(--text-muted)]">{b.roomType}</p>
-                </div>
-                <span className="px-3 py-1 rounded-full bg-[var(--canvas)] border text-xs font-semibold">{b.status}</span>
+                ))}
               </div>
-            ))}
+            )}
+
+            {/* QR Receipt Check-In Scanner */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleQrCheckIn(qrScanInput);
+              }}
+              className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4 flex flex-wrap items-center gap-3"
+            >
+              <input
+                type="text"
+                value={qrScanInput}
+                onChange={(e) => setQrScanInput(e.target.value)}
+                placeholder="Scan or paste QR token / Receipt # (RCP-...) / Booking code (AEG-BKG-...)"
+                className="flex-1 min-w-[240px] h-10 px-4 rounded-full bg-[var(--canvas)] border border-[var(--border-strong)] text-xs"
+              />
+              <button
+                type="submit"
+                className="h-10 px-5 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold"
+              >
+                Scan QR &amp; Check In
+              </button>
+            </form>
+
+            <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)]">
+              {bookings.length === 0 ? (
+                <div className="p-6 text-sm text-[var(--text-muted)]">No bookings recorded yet.</div>
+              ) : (
+                bookings.map((b) => {
+                  const rec = b.receipts?.[0];
+                  return (
+                    <div key={b.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-sm">
+                      <div className="space-y-1">
+                        <p className="font-semibold text-[var(--text)]">
+                          {b.bookingCode} · {b.guestName}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {b.roomType} · {b.checkInDate} &rarr; {b.checkOutDate}
+                          {b.totalAmount > 0 ? ` · IDR ${b.totalAmount.toLocaleString('id-ID')}` : ''}
+                        </p>
+                        {b.paymentMethod && (
+                          <p className="text-[11px] text-[var(--success)] font-semibold uppercase">
+                            Payment: {b.paymentStatus} ({b.paymentMethod})
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {rec && (
+                          <>
+                            <a
+                              href={rec.pdfUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="h-8 px-3 rounded-full border border-[var(--border-strong)] text-xs font-semibold inline-flex items-center"
+                            >
+                              PDF Receipt ({rec.receiptNumber})
+                            </a>
+                            {b.status === 'confirmed' && !rec.checkedInAt && (
+                              <button
+                                type="button"
+                                onClick={() => void handleQrCheckIn(rec.qrToken)}
+                                className="h-8 px-3 rounded-full bg-[var(--success)] text-white text-xs font-semibold"
+                              >
+                                Check-In QR
+                              </button>
+                            )}
+                            {rec.checkedInAt && (
+                              <span className="px-2.5 py-1 rounded-full bg-[var(--success)]/15 text-[var(--success)] text-[11px] font-semibold">
+                                Checked In
+                              </span>
+                            )}
+                          </>
+                        )}
+                        <span className="px-3 py-1 rounded-full bg-[var(--canvas)] border text-xs font-semibold">
+                          {b.status}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         )}
 
@@ -650,19 +817,126 @@ export default function AdminDashboardPage() {
         )}
 
         {activeTab === 'finance' && sensitiveUnlocked && (
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)]">
-            {orders.length === 0 ? (
-              <div className="p-6 text-sm text-[var(--text-muted)]">No folio orders recorded yet.</div>
-            ) : (
-              orders.map((o) => (
-                <div key={o.id} className="p-4 flex items-center justify-between text-sm">
-                  <span>
-                    {o.orderCode} · Room {o.roomNumber || '-'} ({o.type})
+          <div className="space-y-6">
+            {financeData && (
+              <>
+                <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bronze)]">
+                      Midtrans Settlement &amp; Commission ({financeData.hotel.commissionPercent}%)
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Merchant ID: <strong>{financeData.hotel.midtransMerchantId || 'Pending Approval'}</strong>
+                    </p>
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                      financeData.hotel.payoutMode === 'midtrans_split'
+                        ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                        : 'bg-[var(--bronze)]/15 text-[var(--bronze)]'
+                    }`}
+                  >
+                    {financeData.hotel.payoutMode === 'midtrans_split'
+                      ? 'Automated Midtrans Split Active'
+                      : 'Fallback Manual Payout Ledger (Aegora Settlement)'}
                   </span>
-                  <span className="font-semibold">{o.status}</span>
                 </div>
-              ))
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4">
+                    <p className="text-[11px] uppercase text-[var(--text-muted)] font-semibold">Gross Settled</p>
+                    <p className="font-serif text-2xl font-semibold text-[var(--text)]">
+                      IDR {financeData.summary.totalGross.toLocaleString('id-ID')}
+                    </p>
+                  </div>
+                  <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4">
+                    <p className="text-[11px] uppercase text-[var(--text-muted)] font-semibold">Hotel Net Payout</p>
+                    <p className="font-serif text-2xl font-semibold text-[var(--success)]">
+                      IDR {financeData.summary.totalNetPayout.toLocaleString('id-ID')}
+                    </p>
+                  </div>
+                  <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4">
+                    <p className="text-[11px] uppercase text-[var(--text-muted)] font-semibold">Aegora Commission</p>
+                    <p className="font-serif text-2xl font-semibold text-[var(--bronze)]">
+                      IDR {financeData.summary.totalCommission.toLocaleString('id-ID')}
+                    </p>
+                  </div>
+                  <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4">
+                    <p className="text-[11px] uppercase text-[var(--text-muted)] font-semibold">
+                      Pending Manual Payout / Refunds
+                    </p>
+                    <p className="font-serif text-2xl font-semibold text-[var(--text)]">
+                      IDR {financeData.summary.pendingManualPayout.toLocaleString('id-ID')}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Refunds: IDR {financeData.summary.totalRefunded.toLocaleString('id-ID')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)]">
+                  <div className="p-4 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bronze)]">
+                    Split Payment Transactions ({financeData.transactions.length})
+                  </div>
+                  {financeData.transactions.length === 0 ? (
+                    <div className="p-6 text-sm text-[var(--text-muted)]">No payment transactions recorded yet.</div>
+                  ) : (
+                    financeData.transactions.map((tx) => (
+                      <div key={tx.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+                        <div className="space-y-1">
+                          <p className="font-semibold text-sm text-[var(--text)]">
+                            {tx.bookingCode} · {tx.guestName} ({tx.method.toUpperCase()})
+                          </p>
+                          <p className="text-[var(--text-muted)]">
+                            Order: {tx.midtransOrderId} · Mode: {tx.payoutMode}
+                            {tx.manualPayoutStatus ? ` (${tx.manualPayoutStatus})` : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-4 text-right">
+                          <div>
+                            <span className="block text-[var(--text-muted)]">Gross</span>
+                            <strong>IDR {tx.grossAmount.toLocaleString('id-ID')}</strong>
+                          </div>
+                          <div>
+                            <span className="block text-[var(--text-muted)]">Net Hotel</span>
+                            <strong className="text-[var(--success)]">
+                              IDR {tx.hotelShare.toLocaleString('id-ID')}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="block text-[var(--text-muted)]">Commission</span>
+                            <strong className="text-[var(--bronze)]">
+                              IDR {tx.aegoraCommission.toLocaleString('id-ID')}
+                            </strong>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full bg-[var(--canvas)] border font-semibold uppercase">
+                            {tx.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
             )}
+
+            <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)]">
+              <div className="p-4 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bronze)]">
+                In-Stay Room Folio Orders ({orders.length})
+              </div>
+              {orders.length === 0 ? (
+                <div className="p-6 text-sm text-[var(--text-muted)]">No folio orders recorded yet.</div>
+              ) : (
+                orders.map((o) => (
+                  <div key={o.id} className="p-4 flex items-center justify-between text-sm">
+                    <span>
+                      {o.orderCode} · Room {o.roomNumber || '-'} ({o.type})
+                    </span>
+                    <span className="font-semibold">{o.status}</span>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
 

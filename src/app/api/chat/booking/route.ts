@@ -123,6 +123,8 @@ export async function POST(req: Request) {
 
     const serialized = serializeBooking({
       id: bookingRow.id,
+      hotelId,
+      roomId: Number(body.room_id) > 0 ? Number(body.room_id) : null,
       bookingCode: bookingRow.booking_code,
       guestName: bookingRow.guest_name,
       guestPhone: bookingRow.guest_phone,
@@ -131,8 +133,16 @@ export async function POST(req: Request) {
       checkInDate: new Date(bookingRow.check_in_date),
       checkOutDate: new Date(bookingRow.check_out_date),
       guestCount: bookingRow.guest_count,
+      nights: 1,
+      nightlyRate: 0,
+      roomSubtotal: 0,
+      taxAmount: 0,
+      totalAmount: 0,
+      currency: 'IDR',
       specialRequests: bookingRow.special_requests,
       status: bookingRow.status,
+      paymentExpiresAt: null,
+      paidAt: null,
       createdAt: new Date(bookingRow.created_at),
     });
 

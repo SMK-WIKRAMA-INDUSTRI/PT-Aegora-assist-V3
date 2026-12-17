@@ -34,7 +34,7 @@ export default function BecomePartnerPage() {
   const [submittedId, setSubmittedId] = useState<number | null>(null);
 
   useEffect(() => {
-    fetch('/api/destinations')
+    fetch('/api/destinations?all=1')
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d?.destinations)) {
@@ -89,7 +89,7 @@ export default function BecomePartnerPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--canvas)]">
-      <PublicNavbar />
+      <PublicNavbar activeNav="partner" />
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 md:px-8 pt-28 pb-16 space-y-8">
         <div className="space-y-3 text-center max-w-2xl mx-auto">

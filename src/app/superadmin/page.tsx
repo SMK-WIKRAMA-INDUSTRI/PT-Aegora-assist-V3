@@ -6,18 +6,26 @@ import { useRouter } from 'next/navigation';
 import {
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Compass,
-  KeyRound,
   LogOut,
-  Plus,
+  Search,
   ShieldCheck,
-  Trash2,
+  User,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageContext';
 import { useAuth } from '@/components/AuthContext';
+import SuperAdminAiQualityPanel from '@/components/SuperAdminAiQualityPanel';
+import {
+  SuperAdminAuditTimeline,
+  SuperAdminDestinationsExplorer,
+  SuperAdminHotelsExplorer,
+} from '@/components/SuperAdminLiveExplorers';
 
 interface PartnerApplication {
   id: number;
@@ -82,12 +90,67 @@ interface AuditLogRecord {
   created_at: string;
 }
 
+interface HotelCommissionRollup {
+  hotelId: number;
+  hotelName: string;
+  status: string;
+  commissionPercent: number;
+  midtransMerchantId: string | null;
+  payoutMode: 'midtrans_split' | 'manual_ledger';
+  settledCount: number;
+  totalGross: number;
+  totalHotelShare: number;
+  totalAegoraCommission: number;
+  totalMdrFee: number;
+  totalRefunded: number;
+  pendingManualPayout: number;
+}
+
+interface SuperAdminFinanceTx {
+  id: number;
+  bookingId?: number;
+  paymentId?: number | null;
+  hotelId: number;
+  hotelName: string;
+  bookingCode: string;
+  guestName: string;
+  guestEmail?: string;
+  guestPhone?: string;
+  roomType?: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  nights?: number;
+  guestCount?: number;
+  midtransOrderId: string;
+  method: string;
+  grossAmount: number;
+  hotelShare: number;
+  aegoraCommission: number;
+  commissionPercent?: number;
+  mdrFee: number;
+  payoutMode: string;
+  manualPayoutStatus: string | null;
+  status: string;
+  isPaid?: boolean;
+  isRefunded?: boolean;
+  paidAt: string | null;
+}
+
+interface SuperAdminFinanceSummary {
+  totalCustomerOrders: number;
+  paidOrdersCount: number;
+  totalGross: number;
+  totalHotelShare: number;
+  totalAegoraCommission: number;
+  totalPendingManual: number;
+}
+
 export default function SuperAdminPage() {
   const router = useRouter();
   const { isEn, lang, setLang } = useLanguage();
   const { logout } = useAuth();
 
-  const [tab, setTab] = useState<'applications' | 'hotels' | 'destinations' | 'audit'>('applications');
+  const [tab, setTab] = useState<'applications' | 'hotels' | 'destinations' | 'finance' | 'ai_quality' | 'audit'>('applications');
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState('');
   const [generatedCreds, setGeneratedCreds] = useState<{
@@ -101,6 +164,13 @@ export default function SuperAdminPage() {
   const [destinations, setDestinations] = useState<DestinationRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditHotelFilter, setAuditHotelFilter] = useState('');
+  const [financeMonth, setFinanceMonth] = useState('all');
+  const [financeRollups, setFinanceRollups] = useState<HotelCommissionRollup[]>([]);
+  const [financeTxs, setFinanceTxs] = useState<SuperAdminFinanceTx[]>([]);
+  const [financeSummary, setFinanceSummary] = useState<SuperAdminFinanceSummary | null>(null);
+  const [financeSearch, setFinanceSearch] = useState('');
+  const [appStatusFilter, setAppStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [expandedAppId, setExpandedAppId] = useState<number | null>(null);
 
   // Approve modal state
   const [approveTarget, setApproveTarget] = useState<PartnerApplication | null>(null);
@@ -136,11 +206,12 @@ export default function SuperAdminPage() {
   const [dLng, setDLng] = useState('');
 
   const loadAll = useCallback(async () => {
-    const [appsRes, hotelsRes, destsRes, logsRes] = await Promise.all([
+    const [appsRes, hotelsRes, destsRes, logsRes, finRes] = await Promise.all([
       fetch('/api/superadmin/applications'),
       fetch('/api/superadmin/hotels'),
       fetch('/api/superadmin/destinations'),
       fetch(`/api/superadmin/audit-logs${auditHotelFilter ? `?hotelId=${auditHotelFilter}` : ''}`),
+      fetch(`/api/superadmin/finance?month=${encodeURIComponent(financeMonth)}`),
     ]);
 
     if (appsRes.status === 401 || appsRes.status === 403) {
@@ -148,19 +219,23 @@ export default function SuperAdminPage() {
       return;
     }
 
-    const [appsJson, hotelsJson, destsJson, logsJson] = await Promise.all([
+    const [appsJson, hotelsJson, destsJson, logsJson, finJson] = await Promise.all([
       appsRes.json(),
       hotelsRes.json(),
       destsRes.json(),
       logsRes.json(),
+      finRes.json(),
     ]);
 
     setApplications(appsJson?.applications || []);
     setHotels(hotelsJson?.hotels || []);
     setDestinations(destsJson?.destinations || []);
     setAuditLogs(logsJson?.logs || []);
+    setFinanceRollups(finJson?.rollups || []);
+    setFinanceTxs(finJson?.transactions || []);
+    setFinanceSummary(finJson?.summary || null);
     setLoading(false);
-  }, [auditHotelFilter, router]);
+  }, [auditHotelFilter, financeMonth, router]);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
@@ -339,6 +414,18 @@ export default function SuperAdminPage() {
     }
   };
 
+  const handleMarkManualPayoutSettled = async (paymentId: number) => {
+    const res = await fetch('/api/superadmin/finance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mark_manual_payout_settled', paymentId }),
+    });
+    if (res.ok) {
+      setBanner(isEn ? 'Manual payout marked settled.' : 'Payout manual ditandai selesai.');
+      void loadAll();
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--canvas)] text-sm text-[var(--text-muted)]">
@@ -420,6 +507,8 @@ export default function SuperAdminPage() {
             { key: 'applications', icon: ShieldCheck, label: isEn ? `Applications (${applications.length})` : `Pengajuan (${applications.length})` },
             { key: 'hotels', icon: Building2, label: isEn ? `Hotels (${hotels.length})` : `Hotel (${hotels.length})` },
             { key: 'destinations', icon: Compass, label: isEn ? `Destinations (${destinations.length})` : `Destinasi (${destinations.length})` },
+            { key: 'finance', icon: ClipboardList, label: isEn ? 'Finance & Commissions' : 'Keuangan & Komisi' },
+            { key: 'ai_quality', icon: ShieldCheck, label: isEn ? 'AI Quality, Alerts & Groups' : 'Kualitas AI, Alerts & Grup' },
             { key: 'audit', icon: ClipboardList, label: isEn ? 'Audit Logs' : 'Log Audit' },
           ].map((t) => {
             const Icon = t.icon;
@@ -441,189 +530,441 @@ export default function SuperAdminPage() {
           })}
         </div>
 
-        {/* TAB 1: Partner Applications */}
+        {/* TAB 1: Partner Applications (Compact Accordion + Clean Form Sheet) */}
         {tab === 'applications' && (
           <div className="space-y-4">
-            {applications.length === 0 ? (
+            <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-lg)] p-4 shadow-[var(--shadow-soft)] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-2xl font-medium text-[var(--text)]">
+                  {isEn ? 'Partner Hotel Applications' : 'Daftar Pengajuan Mitra Hotel'}
+                </h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {isEn
+                    ? 'Click any row to open the structured registration form & review details.'
+                    : 'Klik baris pengajuan untuk membuka detail formulir lengkap secara ringkas.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `${isEn ? 'All' : 'Semua'} (${applications.length})` },
+                    {
+                      id: 'pending',
+                      label: `${isEn ? 'Pending' : 'Menunggu'} (${applications.filter((a) => a.status === 'pending').length})`,
+                    },
+                    {
+                      id: 'approved',
+                      label: `${isEn ? 'Approved' : 'Disetujui'} (${applications.filter((a) => a.status === 'approved').length})`,
+                    },
+                    {
+                      id: 'rejected',
+                      label: `${isEn ? 'Rejected' : 'Ditolak'} (${applications.filter((a) => a.status === 'rejected').length})`,
+                    },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setAppStatusFilter(pill.id)}
+                    className={`h-9 px-3.5 rounded-full text-xs font-semibold border transition ${
+                      appStatusFilter === pill.id
+                        ? 'bg-[var(--ink)] text-[var(--text-inverse)] border-[var(--ink)]'
+                        : 'bg-[var(--canvas)] text-[var(--text)] border-[var(--border)]'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {applications.filter((a) => (appStatusFilter === 'all' ? true : a.status === appStatusFilter)).length === 0 ? (
               <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-8 text-center text-sm text-[var(--text-muted)]">
-                {isEn ? 'No partner applications submitted yet.' : 'Belum ada pengajuan mitra hotel.'}
+                {isEn ? 'No partner applications in this category.' : 'Belum ada pengajuan mitra di kategori ini.'}
               </div>
             ) : (
-              applications.map((app) => (
-                <div
-                  key={app.id}
-                  className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-5 space-y-3 shadow-[var(--shadow-soft)]"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--bronze)]">
-                        #{app.id} · {app.destination_name} · {app.status.toUpperCase()}
-                      </span>
-                      <h3 className="font-serif text-2xl font-semibold text-[var(--text)]">{app.hotel_name}</h3>
-                      <p className="text-xs text-[var(--text-muted)]">{app.address}</p>
-                    </div>
-                    {app.status === 'pending' && (
-                      <div className="flex items-center gap-2">
+              <div className="space-y-2.5">
+                {applications
+                  .filter((a) => (appStatusFilter === 'all' ? true : a.status === appStatusFilter))
+                  .map((app) => {
+                    const isOpen = expandedAppId === app.id;
+                    const badgeStyle =
+                      app.status === 'approved'
+                        ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                        : app.status === 'rejected'
+                          ? 'bg-[var(--danger)]/15 text-[var(--danger)]'
+                          : 'bg-[var(--bronze)]/15 text-[var(--bronze)]';
+                    const statusLabel =
+                      app.status === 'approved'
+                        ? isEn ? 'Approved' : 'Disetujui'
+                        : app.status === 'rejected'
+                          ? isEn ? 'Rejected' : 'Ditolak'
+                          : isEn ? 'Pending Review' : 'Menunggu Verifikasi';
+
+                    return (
+                      <div
+                        key={app.id}
+                        className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] shadow-[var(--shadow-soft)] overflow-hidden transition"
+                      >
                         <button
                           type="button"
-                          onClick={() => {
-                            setApproveTarget(app);
-                            setApproveCommission('10');
-                            setApproveLat('');
-                            setApproveLng('');
-                          }}
-                          className="h-9 px-4 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-1.5"
+                          onClick={() => setExpandedAppId(isOpen ? null : app.id)}
+                          className="w-full px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-[var(--canvas)]/60 transition"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Approve' : 'Setujui'}</span>
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase shrink-0 ${badgeStyle}`}>
+                              {statusLabel}
+                            </span>
+                            <div className="min-w-0">
+                              <h3 className="font-serif text-lg sm:text-xl font-semibold text-[var(--text)] truncate">
+                                {app.hotel_name}
+                              </h3>
+                              <p className="text-xs text-[var(--text-muted)] truncate">
+                                {app.destination_name} · PIC: {app.pic_name} · #{app.id}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="hidden sm:inline text-[11px] text-[var(--text-muted)]">
+                              {new Date(app.created_at).toLocaleDateString('id-ID', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </span>
+                            <span className="w-8 h-8 rounded-full bg-[var(--canvas)] border border-[var(--border)] flex items-center justify-center text-[var(--text)]">
+                              {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                            </span>
+                          </div>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setRejectTarget(app)}
-                          className="h-9 px-4 rounded-full border border-[var(--danger)] text-[var(--danger)] text-xs font-semibold inline-flex items-center gap-1.5"
-                        >
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Reject' : 'Tolak'}</span>
-                        </button>
+
+                        {isOpen && (
+                          <div className="px-5 pb-5 pt-4 border-t border-[var(--border)] bg-[var(--canvas)]/45 space-y-4 aegora-fade-in-up">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                              <div className="space-y-1">
+                                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                                  Nama Properti / Hotel
+                                </label>
+                                <div className="h-10 px-3 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border)] flex items-center font-semibold text-[var(--text)]">
+                                  {app.hotel_name}
+                                </div>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                                  Destinasi / Wilayah
+                                </label>
+                                <div className="h-10 px-3 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border)] flex items-center text-[var(--text)]">
+                                  {app.destination_name}
+                                </div>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                                  Penanggung Jawab (PIC)
+                                </label>
+                                <div className="h-10 px-3 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border)] flex items-center text-[var(--text)]">
+                                  {app.pic_name}
+                                </div>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                                  Email Resmi
+                                </label>
+                                <div className="h-10 px-3 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border)] flex items-center text-[var(--text)] truncate">
+                                  {app.email}
+                                </div>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                                  Nomor WhatsApp
+                                </label>
+                                <div className="h-10 px-3 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border)] flex items-center font-mono text-[var(--text)]">
+                                  {app.whatsapp}
+                                </div>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                                  Dokumen Legalitas (NIB / TDUP)
+                                </label>
+                                <div className="h-10 px-3 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border)] flex items-center text-[var(--text)] truncate">
+                                  {app.business_doc_url ? (
+                                    <a href={app.business_doc_url} target="_blank" rel="noreferrer" className="text-[var(--sea)] underline truncate">
+                                      {app.business_doc_name || 'Lihat Dokumen'}
+                                    </a>
+                                  ) : (
+                                    <span className="text-[var(--text-muted)] truncate">{app.business_doc_name || 'Belum diunggah'}</span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="sm:col-span-2 space-y-1">
+                                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                                  Alamat Lengkap Properti
+                                </label>
+                                <div className="min-h-10 px-3 py-2 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border)] text-[var(--text)]">
+                                  {app.address}
+                                </div>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                                  Rekening Pencairan
+                                </label>
+                                <div className="min-h-10 px-3 py-2 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border)] text-[var(--text)]">
+                                  <span className="font-semibold">{app.bank_name}</span> · {app.bank_account_number} ({app.bank_account_holder})
+                                </div>
+                              </div>
+                            </div>
+
+                            {app.rejection_reason && (
+                              <div className="p-3 rounded-[var(--r-sm)] bg-[var(--danger)]/10 border border-[var(--danger)]/30 text-xs text-[var(--danger)]">
+                                <strong>{isEn ? 'Rejection reason:' : 'Alasan penolakan:'}</strong> {app.rejection_reason}
+                              </div>
+                            )}
+
+                            {app.status === 'pending' && (
+                              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--border)]">
+                                <button
+                                  type="button"
+                                  onClick={() => setRejectTarget(app)}
+                                  className="h-10 px-4 rounded-full border border-[var(--danger)] text-[var(--danger)] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[var(--danger)]/10"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                  <span>{isEn ? 'Reject Application' : 'Tolak Pengajuan'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setApproveTarget(app);
+                                    setApproveCommission('10');
+                                    setApproveLat('');
+                                    setApproveLng('');
+                                  }}
+                                  className="h-10 px-5 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-1.5"
+                                >
+                                  <CheckCircle2 className="w-4 h-4" />
+                                  <span>{isEn ? 'Approve & Activate Hotel' : 'Setujui & Aktifkan Mitra'}</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-[var(--text-muted)] pt-2 border-t border-[var(--border)]">
-                    <div>
-                      <strong className="text-[var(--text)]">PIC:</strong> {app.pic_name} ({app.email} / {app.whatsapp})
-                    </div>
-                    <div>
-                      <strong className="text-[var(--text)]">{isEn ? 'Bank:' : 'Rekening:'}</strong> {app.bank_name} ·{' '}
-                      {app.bank_account_number} ({app.bank_account_holder})
-                    </div>
-                    <div>
-                      <strong className="text-[var(--text)]">{isEn ? 'Document:' : 'Dokumen:'}</strong>{' '}
-                      {app.business_doc_url ? (
-                        <a href={app.business_doc_url} target="_blank" rel="noreferrer" className="text-[var(--sea)] underline">
-                          {app.business_doc_name || 'View Document'}
-                        </a>
-                      ) : (
-                        '-'
-                      )}
-                    </div>
-                  </div>
-                  {app.rejection_reason && (
-                    <p className="text-xs text-[var(--danger)]">
-                      <strong>{isEn ? 'Rejection reason:' : 'Alasan penolakan:'}</strong> {app.rejection_reason}
-                    </p>
-                  )}
-                </div>
-              ))
+                    );
+                  })}
+              </div>
             )}
           </div>
         )}
 
-        {/* TAB 2: Hotels & Admins */}
+        {/* TAB 2: Hotels & Real-Time Province -> City Explorer */}
         {tab === 'hotels' && (
-          <div className="space-y-4">
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setMDestId(destinations[0] ? String(destinations[0].id) : '');
-                  setManualOpen(true);
-                }}
-                className="h-10 px-5 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isEn ? 'Create Hotel Manually' : 'Tambah Hotel Manual'}</span>
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {hotels.map((h) => (
-                <div
-                  key={h.id}
-                  className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-5 space-y-3 shadow-[var(--shadow-soft)]"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--bronze)]">
-                        ID #{h.id} · {h.destinationName}
-                      </p>
-                      <h3 className="font-serif text-xl font-semibold text-[var(--text)]">{h.name}</h3>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {isEn ? 'Commission:' : 'Komisi:'} {h.commission_percent}% · Admin:{' '}
-                        {h.adminUser ? `${h.adminUser.loginId || h.adminUser.email}` : '-'}
-                      </p>
-                    </div>
-                    <select
-                      value={h.status}
-                      onChange={(e) => void handleStatusChange(h.id, e.target.value)}
-                      className="h-9 px-3 rounded-full bg-[var(--canvas)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text)]"
-                    >
-                      {['pending', 'onboarding', 'active', 'paused', 'rejected'].map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
-                    <span className="text-xs text-[var(--text-muted)]">{h.contact_email || '-'}</span>
-                    <button
-                      type="button"
-                      onClick={() => void handleResetAdminPassword(h.id)}
-                      className="h-8 px-3.5 rounded-full border border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>{isEn ? 'Reset Admin Password' : 'Reset Sandi Admin'}</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <SuperAdminHotelsExplorer
+            hotels={hotels}
+            destinations={destinations}
+            onStatusChange={(id, st) => void handleStatusChange(id, st)}
+            onResetPassword={(id) => void handleResetAdminPassword(id)}
+            onOpenManualModal={() => {
+              setMDestId(destinations[0] ? String(destinations[0].id) : '');
+              setManualOpen(true);
+            }}
+            onImportedHotel={(msg) => {
+              setBanner(msg);
+              void loadAll();
+            }}
+          />
         )}
 
-        {/* TAB 3: Destinations CRUD */}
+        {/* TAB 3: Real-Time Destinations Explorer */}
         {tab === 'destinations' && (
-          <div className="space-y-4">
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => openDestModal()}
-                className="h-10 px-5 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isEn ? 'Add Destination' : 'Tambah Destinasi'}</span>
-              </button>
+          <SuperAdminDestinationsExplorer
+            destinations={destinations}
+            onEdit={(d) => openDestModal(d)}
+            onDelete={(id) => void handleDeleteDestination(id)}
+            onOpenNewModal={() => openDestModal()}
+            onImportedDestination={(msg) => {
+              setBanner(msg);
+              void loadAll();
+            }}
+          />
+        )}
+
+        {/* TAB 4: Finance & Customer Booking Revenue Ledger */}
+        {tab === 'finance' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="p-5 rounded-[var(--r-md)] bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-soft)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                  {isEn ? 'Customer Bookings' : 'Pesanan Customer'}
+                </p>
+                <p className="font-serif text-3xl font-semibold text-[var(--text)] mt-1">
+                  {financeSummary?.totalCustomerOrders ?? financeTxs.length}
+                </p>
+                <p className="text-[11px] text-[var(--success)] mt-0.5">
+                  {financeSummary?.paidOrdersCount ?? 0} {isEn ? 'paid orders' : 'transaksi lunas'}
+                </p>
+              </div>
+              <div className="p-5 rounded-[var(--r-md)] bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-soft)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                  {isEn ? 'Total Gross Revenue' : 'Total Omzet Customer'}
+                </p>
+                <p className="font-serif text-2xl font-semibold text-[var(--text)] mt-1">
+                  IDR {(financeSummary?.totalGross ?? 0).toLocaleString('id-ID')}
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">Dari semua pesanan lunas</p>
+              </div>
+              <div className="p-5 rounded-[var(--r-md)] bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-soft)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                  {isEn ? 'Net Hotel Payout' : 'Total Bagian Hotel'}
+                </p>
+                <p className="font-serif text-2xl font-semibold text-[var(--success)] mt-1">
+                  IDR {(financeSummary?.totalHotelShare ?? 0).toLocaleString('id-ID')}
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Manual pending: IDR {(financeSummary?.totalPendingManual ?? 0).toLocaleString('id-ID')}
+                </p>
+              </div>
+              <div className="p-5 rounded-[var(--r-md)] bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-soft)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                  {isEn ? 'Aegora Commission' : 'Total Komisi Aegora'}
+                </p>
+                <p className="font-serif text-2xl font-semibold text-[var(--bronze)] mt-1">
+                  IDR {(financeSummary?.totalAegoraCommission ?? 0).toLocaleString('id-ID')}
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">Otomatis dari split pembayaran</p>
+              </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {destinations.map((d) => (
-                <div
-                  key={d.id}
-                  className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-5 flex items-start justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold text-[var(--bronze)]">
-                      {d.country} · /{d.slug}
-                    </p>
-                    <h3 className="font-serif text-xl font-semibold text-[var(--text)]">{d.name}</h3>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Lat/Lng: {d.center_lat}, {d.center_lng}
-                    </p>
+
+            <section className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-lg)] shadow-[var(--shadow-soft)] overflow-hidden">
+              <div className="p-5 border-b border-[var(--border)] flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--bronze)] inline-flex items-center gap-1.5">
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'CUSTOMER ORDER FINANCE LEDGER' : 'LAPORAN KEUANGAN PER CUSTOMER'}</span>
+                  </p>
+                  <h2 className="font-serif text-2xl font-medium text-[var(--text)]">
+                    {isEn ? 'Bookings & Payment Breakdown by Customer' : 'Rincian Pembayaran per Data Customer'}
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      value={financeSearch}
+                      onChange={(e) => setFinanceSearch(e.target.value)}
+                      placeholder={isEn ? 'Search customer / booking...' : 'Cari nama tamu / kode...'}
+                      className="h-9 pl-8 pr-3 rounded-full bg-[var(--canvas)] border border-[var(--border-strong)] text-xs w-48"
+                    />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openDestModal(d)}
-                      className="h-8 px-3 rounded-full border border-[var(--border-strong)] text-xs font-semibold"
-                    >
-                      {isEn ? 'Edit' : 'Ubah'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteDestination(d.id)}
-                      aria-label="Delete destination"
-                      className="w-8 h-8 rounded-full border border-[var(--danger)] text-[var(--danger)] flex items-center justify-center"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  <input
+                    type="month"
+                    value={financeMonth === 'all' ? '' : financeMonth}
+                    onChange={(e) => setFinanceMonth(e.target.value || 'all')}
+                    className="h-9 px-3 rounded-full bg-[var(--canvas)] border border-[var(--border-strong)] text-xs font-semibold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setFinanceMonth('all')}
+                    className="h-9 px-3.5 rounded-full border border-[var(--border-strong)] text-xs font-semibold hover:bg-[var(--canvas)]"
+                  >
+                    {isEn ? 'All' : 'Semua'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="divide-y divide-[var(--border)]">
+                {financeTxs
+                  .filter((tx) => {
+                    if (!financeSearch.trim()) return true;
+                    const q = financeSearch.toLowerCase();
+                    return `${tx.guestName} ${tx.guestEmail || ''} ${tx.bookingCode} ${tx.hotelName} ${tx.roomType || ''}`
+                      .toLowerCase()
+                      .includes(q);
+                  })
+                  .map((tx) => {
+                    const statusBadge =
+                      tx.status === 'paid' || tx.status === 'settlement'
+                        ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                        : tx.status === 'refunded'
+                          ? 'bg-[var(--danger)]/15 text-[var(--danger)]'
+                          : 'bg-[var(--bronze)]/15 text-[var(--bronze)]';
+                    return (
+                      <div key={`${tx.bookingCode}-${tx.id}`} className="p-4 sm:p-5 hover:bg-[var(--canvas)]/45 transition space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex items-start gap-3">
+                            <span className="w-10 h-10 rounded-full bg-[var(--canvas)] border border-[var(--border)] text-[var(--bronze)] flex items-center justify-center shrink-0">
+                              <User className="w-4 h-4" />
+                            </span>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="text-sm font-semibold text-[var(--text)]">{tx.guestName}</h4>
+                                <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[var(--canvas)] border border-[var(--border)] text-[var(--bronze)] font-semibold">
+                                  {tx.bookingCode}
+                                </span>
+                                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase ${statusBadge}`}>
+                                  {tx.status}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                                {tx.hotelName} · <strong>{tx.roomType || 'Kamar Hotel'}</strong> · {tx.checkInDate || '-'} →{' '}
+                                {tx.checkOutDate || '-'} ({tx.nights || 1} malam)
+                              </p>
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                {tx.guestEmail || '-'} · {tx.guestPhone || '-'} · Metode: <strong>{tx.method.toUpperCase()}</strong>
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {tx.payoutMode === 'manual_ledger' &&
+                              tx.isPaid &&
+                              !tx.isRefunded &&
+                              tx.manualPayoutStatus !== 'settled' &&
+                              tx.paymentId && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleMarkManualPayoutSettled(tx.paymentId!)}
+                                  className="h-8 px-3.5 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold"
+                                >
+                                  {isEn ? 'Mark Payout Settled' : 'Tandai Payout Selesai'}
+                                </button>
+                              )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)]/60 text-xs bg-[var(--canvas)]/60 rounded-[var(--r-sm)] p-2.5">
+                          <div>
+                            <span className="block text-[10px] uppercase text-[var(--text-muted)]">Total Bayar Customer</span>
+                            <strong className="text-[var(--text)]">IDR {tx.grossAmount.toLocaleString('id-ID')}</strong>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase text-[var(--text-muted)]">Bagian Hotel</span>
+                            <strong className="text-[var(--success)]">IDR {tx.hotelShare.toLocaleString('id-ID')}</strong>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase text-[var(--text-muted)]">
+                              Komisi Aegora ({tx.commissionPercent || 10}%)
+                            </span>
+                            <strong className="text-[var(--bronze)]">IDR {tx.aegoraCommission.toLocaleString('id-ID')}</strong>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </section>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {financeRollups.map((r) => (
+                <div
+                  key={r.hotelId}
+                  className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] p-4 space-y-2 shadow-[var(--shadow-soft)] text-xs"
+                >
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--bronze)]">
+                    {r.payoutMode === 'midtrans_split' ? 'Midtrans Split' : 'Manual Payout Ledger'} · {r.commissionPercent}%
+                  </p>
+                  <h3 className="font-serif text-lg font-semibold text-[var(--text)]">{r.hotelName}</h3>
+                  <div className="flex items-center justify-between pt-1 border-t border-[var(--border)]">
+                    <span className="text-[var(--text-muted)]">{r.settledCount} lunas</span>
+                    <strong className="text-[var(--text)]">IDR {r.totalGross.toLocaleString('id-ID')}</strong>
                   </div>
                 </div>
               ))}
@@ -631,38 +972,18 @@ export default function SuperAdminPage() {
           </div>
         )}
 
-        {/* TAB 4: Audit Logs */}
+        {/* TAB 5: Friendly Audit Activity Timeline */}
         {tab === 'audit' && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <select
-                value={auditHotelFilter}
-                onChange={(e) => setAuditHotelFilter(e.target.value)}
-                className="h-10 px-4 rounded-full bg-[var(--surface)] border border-[var(--border-strong)] text-xs font-semibold"
-              >
-                <option value="">{isEn ? 'All Hotels & Platform' : 'Semua Hotel & Platform'}</option>
-                {hotels.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    #{h.id} · {h.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] divide-y divide-[var(--border)]">
-              {auditLogs.map((log) => (
-                <div key={log.id} className="p-4 text-xs flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-semibold text-[var(--text)]">{log.action}</span> ·{' '}
-                    <span className="text-[var(--text-muted)]">
-                      {log.entity_type}#{log.entity_id || '-'} (Hotel #{log.hotel_id || 'Global'})
-                    </span>
-                  </div>
-                  <span className="text-[var(--text-muted)]">{new Date(log.created_at).toLocaleString()}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <SuperAdminAuditTimeline
+            auditLogs={auditLogs}
+            hotels={hotels}
+            hotelFilter={auditHotelFilter}
+            onHotelFilterChange={(val) => setAuditHotelFilter(val)}
+          />
         )}
+
+        {/* TAB 6: Chart.js AI Quality Dashboard, Stale-Data Alerts & Multi-Property Groups */}
+        {tab === 'ai_quality' && <SuperAdminAiQualityPanel />}
       </main>
 
       {/* Approve Modal */}

@@ -30,21 +30,108 @@ import VoiceCallOverlay from '@/components/VoiceCallOverlay';
 import type { SerializedBooking } from '@/lib/bookings';
 import { useLanguage } from '@/components/LanguageContext';
 
+interface ChatSpecialAction {
+  type?: string;
+  openBookingModal?: boolean;
+  hotelId?: number;
+  hotelName?: string;
+  url?: string;
+  bookUrl?: string;
+  syncUrl?: string;
+  checkIn?: string;
+  checkOut?: string;
+  guests?: number;
+  roomOptions?: { name: string; nightlyRate: number }[];
+  destinationSlug?: string;
+  hotelSlug?: string;
+  targetName?: string;
+  bookings?: SerializedBooking[];
+}
+
+interface ChatContextState {
+  tier?: 'discovery' | 'hotel_view' | 'in_stay';
+  destinationId?: number | null;
+  destinationName?: string | null;
+  destinationSlug?: string | null;
+  hotelId?: number | null;
+  hotelName?: string | null;
+  hotelSlug?: string | null;
+  bookingId?: number | null;
+  bookingCode?: string | null;
+  roomNumber?: string | null;
+}
+
 interface ChatMessage {
   id: string | number;
   role: 'user' | 'assistant';
   content: string;
   time: string;
-  special_action?: { type?: string } | null;
+  tool_called?: string | null;
+  special_action?: ChatSpecialAction | null;
+}
+
+function getToolCompletedLabel(tool: string | null | undefined, lang: 'id' | 'en'): string | null {
+  if (!tool) return null;
+  const map: Record<string, { id: string; en: string }> = {
+    checkAvailability: { id: 'Ketersediaan kamar selesai diperiksa', en: 'Room availability check complete' },
+    searchHotels: { id: 'Pencarian hotel mitra selesai', en: 'Partner hotel search complete' },
+    createBookingLink: { id: 'Tautan reservasi siap digunakan', en: 'Direct booking link ready' },
+    getHotelDetail: { id: 'Informasi resmi hotel diperiksa', en: 'Verified hotel guide checked' },
+    getFolio: { id: 'Folio berjalan selesai diperiksa', en: 'Live running folio checked' },
+    createHousekeepingTask: { id: 'Tiket Housekeeping terkirim', en: 'Housekeeping ticket dispatched' },
+    createSpaBooking: { id: 'Reservasi Spa diteruskan ke tim Spa', en: 'Spa booking routed to Spa team' },
+    createFnbOrder: { id: 'Pesanan F&B diteruskan ke Restoran', en: 'Room service routed to Restaurant' },
+    escalate: { id: 'Eskalasi diteruskan ke Duty Manager', en: 'Escalated to Duty Manager' },
+  };
+  const found = map[tool];
+  return found ? (lang === 'en' ? found.en : found.id) : null;
+}
+
+function getCheckingStatusText(text: string, lang: 'id' | 'en'): string {
+  const lower = text.toLowerCase();
+  if (/(malam|night|orang|tamu|guest|ketersediaan|availab|cek kamar|harga kamar|tarif|besok|tomorrow)/i.test(lower)) {
+    return lang === 'en'
+      ? 'Checking live room availability & nightly rates...'
+      : 'Sedang memeriksa ketersediaan kamar & tarif terbaru...';
+  }
+  if (/(bali|uluwatu|santorini|hotel|destinasi|jakarta|bandung|cari)/i.test(lower)) {
+    return lang === 'en'
+      ? 'Searching active partner hotels...'
+      : 'Sedang mencari hotel mitra aktif...';
+  }
+  if (/(folio|tagihan|bill|check-out|checkout)/i.test(lower)) {
+    return lang === 'en'
+      ? 'Checking your live room folio...'
+      : 'Sedang memeriksa ringkasan folio kamar Anda...';
+  }
+  if (/(spa|pijat|massage|handuk|towel|housekeeping|makan|room service|nasi goreng)/i.test(lower)) {
+    return lang === 'en'
+      ? 'Processing & routing your hotel service request...'
+      : 'Sedang memproses permintaan layanan ke departemen hotel...';
+  }
+  return lang === 'en'
+    ? 'Aegora Assist is checking & preparing your answer...'
+    : 'Aegora Assist sedang memeriksa & menyiapkan jawaban...';
 }
 
 function extractReferenceCode(content: string): string | null {
-  const match = content.match(/\b(AEG-BKG-[A-Z0-9]+|HK-[A-Z0-9]+|ORD-[A-Z0-9]+)\b/);
+  const match = content.match(/\b(AEG-BKG-[A-Z0-9]+|HK-[A-Z0-9]+|ORD-[A-Z0-9]+|SPA-[A-Z0-9]+|TSK-[A-Z0-9]+|ESC-[A-Z0-9]+)\b/);
   return match ? match[1] : null;
 }
 
 function getFollowUpSuggestions(lastContent: string, lang: 'id' | 'en'): { label: string; prompt: string }[] {
   const lower = lastContent.toLowerCase();
+  if (/(kota atau destinasi mana|city or destination|belum memiliki hotel mitra|does not have partner hotels)/i.test(lower)) {
+    return lang === 'en'
+      ? [
+          { label: 'Explore Uluwatu, Bali', prompt: 'I want to go to Uluwatu, Bali' },
+          { label: 'Explore Santorini, Greece', prompt: 'I want to visit Santorini, Greece' },
+        ]
+      : [
+          { label: 'Mau ke Uluwatu, Bali', prompt: 'Saya mau ke Uluwatu, Bali' },
+          { label: 'Mau ke Santorini, Greece', prompt: 'Saya mau ke Santorini' },
+        ];
+  }
   if (/(booking|reservasi|aeg-bkg)/.test(lower)) {
     return lang === 'en'
       ? [
@@ -130,14 +217,23 @@ function ChatWorkspace() {
   const urlSession = searchParams.get('session_id');
   const urlPrompt = searchParams.get('prompt');
   const urlNewChat = searchParams.get('new') === '1';
+  const urlDestinationId = Number(searchParams.get('destinationId')) || null;
+  const urlHotelId = Number(searchParams.get('hotelId')) || null;
+  const urlBookingId = Number(searchParams.get('bookingId')) || null;
 
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  const [convContext, setConvContext] = useState<ChatContextState>({
+    destinationId: urlDestinationId,
+    hotelId: urlHotelId,
+    bookingId: urlBookingId,
+  });
   const { lang, isEn, setLang } = useLanguage();
   const [sessionId, setSessionId] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [sendingStatus, setSendingStatus] = useState('');
   const [hasUserMessaged, setHasUserMessaged] = useState(false);
 
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
@@ -148,6 +244,11 @@ function ChatWorkspace() {
   const [bkgName, setBkgName] = useState('');
   const [bkgPhone, setBkgPhone] = useState('');
   const [bkgEmail, setBkgEmail] = useState('');
+  const [bkgHotelName, setBkgHotelName] = useState('');
+  const [bkgRoomOptions, setBkgRoomOptions] = useState<{ name: string; nightlyRate: number }[]>([
+    { name: 'Deluxe King Room', nightlyRate: 1250000 },
+    { name: 'Executive Club Suite', nightlyRate: 2450000 },
+  ]);
   const [bkgRoomType, setBkgRoomType] = useState('Deluxe King Room');
   const [bkgCheckin, setBkgCheckin] = useState('');
   const [bkgCheckout, setBkgCheckout] = useState('');
@@ -166,26 +267,24 @@ function ChatWorkspace() {
     fetch('/api/auth/me')
       .then((r) => r.json())
       .then((d) => {
-        if (!d?.authenticated) {
-          router.push('/login');
-          return;
+        if (d?.authenticated && d.user) {
+          setUser(d.user);
+          setBkgName((prev) => prev || d.user?.name || '');
+          setBkgPhone((prev) => prev || d.user?.phone || '');
+          setBkgEmail((prev) => prev || d.user?.email || '');
+          fetch('/api/chat/booking')
+            .then((r) => r.json())
+            .then((bData) => {
+              if (Array.isArray(bData?.bookings)) {
+                setExistingBookings(bData.bookings);
+              }
+            })
+            .catch(() => {});
         }
-        setUser(d.user);
-        setBkgName((prev) => prev || d.user?.name || '');
-        setBkgPhone((prev) => prev || d.user?.phone || '');
-        setBkgEmail((prev) => prev || d.user?.email || '');
         setAuthChecked(true);
-        fetch('/api/chat/booking')
-          .then((r) => r.json())
-          .then((bData) => {
-            if (Array.isArray(bData?.bookings)) {
-              setExistingBookings(bData.bookings);
-            }
-          })
-          .catch(() => {});
       })
-      .catch(() => router.push('/login'));
-  }, [router]);
+      .catch(() => setAuthChecked(true));
+  }, []);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
@@ -207,10 +306,16 @@ function ChatWorkspace() {
       setBkgCheckin(today.toISOString().split('T')[0]);
       setBkgCheckout(tomorrow.toISOString().split('T')[0]);
 
-      if (urlSession) {
-        fetch(`/api/chat/history?session_id=${encodeURIComponent(urlSession)}`)
+      if (urlSession || !urlNewChat) {
+        fetch(`/api/chat/history?session_id=${encodeURIComponent(sid)}`)
           .then((r) => r.json())
           .then((d) => {
+            if (d?.data?.context) {
+              setConvContext((prev) => ({
+                ...prev,
+                ...d.data.context,
+              }));
+            }
             if (d?.data?.messages?.length > 0) {
               setMessages(d.data.messages);
               setHasUserMessaged(true);
@@ -221,6 +326,30 @@ function ChatWorkspace() {
     });
     return () => cancelAnimationFrame(raf);
   }, [urlPrompt, urlSession, urlNewChat]);
+
+  // Poll for automatic staff completion notifications pushed to this conversation
+  useEffect(() => {
+    if (!sessionId || !hasUserMessaged) return;
+    const interval = setInterval(() => {
+      fetch(`/api/chat/history?session_id=${encodeURIComponent(sessionId)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.data?.context) {
+            setConvContext(d.data.context);
+          }
+          if (Array.isArray(d?.data?.messages)) {
+            setMessages((prev) => {
+              if (d.data.messages.length > prev.length) {
+                return d.data.messages;
+              }
+              return prev;
+            });
+          }
+        })
+        .catch(() => {});
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [sessionId, hasUserMessaged]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -236,15 +365,26 @@ function ChatWorkspace() {
         new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
       setMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: 'user', content: clean, time: nowStr }]);
       setInput('');
+      setSendingStatus(getCheckingStatusText(clean, lang));
       setIsSending(true);
 
       try {
         const res = await fetch('/api/chat/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: clean, session_id: sessionId, locale: lang }),
+          body: JSON.stringify({
+            message: clean,
+            session_id: sessionId,
+            locale: lang,
+            destination_id: convContext.destinationId ?? urlDestinationId ?? undefined,
+            hotel_id: convContext.hotelId ?? urlHotelId ?? undefined,
+            booking_id: convContext.bookingId ?? urlBookingId ?? undefined,
+          }),
         });
         const data = await res.json();
+        if (data?.data?.context) {
+          setConvContext(data.data.context);
+        }
         const assistant = data?.data?.assistant_message;
         if (assistant) {
           setMessages((prev) => [
@@ -254,10 +394,23 @@ function ChatWorkspace() {
               role: 'assistant',
               content: assistant.content,
               time: assistant.time || nowStr,
+              tool_called: data?.data?.tool_called ?? null,
               special_action: assistant.special_action,
             },
           ]);
-          if (assistant.special_action?.type === 'booking_form') {
+          if (
+            assistant.special_action?.type === 'booking_form' ||
+            assistant.special_action?.openBookingModal
+          ) {
+            const act = assistant.special_action as ChatSpecialAction;
+            if (act.hotelName) setBkgHotelName(act.hotelName);
+            if (act.checkIn) setBkgCheckin(act.checkIn);
+            if (act.checkOut) setBkgCheckout(act.checkOut);
+            if (act.guests && act.guests > 0) setBkgGuests(act.guests);
+            if (Array.isArray(act.roomOptions) && act.roomOptions.length > 0) {
+              setBkgRoomOptions(act.roomOptions);
+              setBkgRoomType(act.roomOptions[0].name);
+            }
             setRepeatBookingConfirmed(assistant.source === 'booking_intent_confirmed');
             setBookingError('');
             setBookingModalOpen(true);
@@ -285,7 +438,7 @@ function ChatWorkspace() {
       }
       return '';
     },
-    [lang, sessionId]
+    [convContext.bookingId, convContext.destinationId, convContext.hotelId, lang, sessionId, urlBookingId, urlDestinationId, urlHotelId]
   );
 
   const handleFormSubmit = (e: React.FormEvent) => {
@@ -414,7 +567,12 @@ function ChatWorkspace() {
     const days = Math.round(diff / (1000 * 60 * 60 * 24));
     return days > 0 ? days : 1;
   })();
-  const nightlyRate = bkgRoomType.toLowerCase().includes('suite') ? 2450000 : 1250000;
+  const selectedRoomOption = bkgRoomOptions.find((r) => r.name === bkgRoomType);
+  const nightlyRate = selectedRoomOption
+    ? selectedRoomOption.nightlyRate
+    : bkgRoomType.toLowerCase().includes('suite')
+      ? 2450000
+      : 1250000;
   const estimatedStayTotal = Math.round(stayNights * nightlyRate * 1.21);
 
   const handleNewChat = () => {
@@ -575,6 +733,43 @@ function ChatWorkspace() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--canvas)] border border-[var(--border)] font-semibold text-[var(--text)]">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--bronze)]" strokeWidth={1.5} />
+                  <span>
+                    {convContext.tier === 'in_stay'
+                      ? isEn
+                        ? `Verified In-Stay · ${convContext.hotelName || 'Hotel'} · Room ${convContext.roomNumber || '-'}`
+                        : `In-Stay Terverifikasi · ${convContext.hotelName || 'Hotel'} · Kamar ${convContext.roomNumber || '-'}`
+                      : convContext.tier === 'hotel_view' && convContext.hotelName
+                        ? `${isEn ? 'Hotel Context' : 'Konteks Hotel'} · ${convContext.hotelName}`
+                        : convContext.destinationName
+                          ? `${isEn ? 'Discovery' : 'Eksplorasi'} · ${convContext.destinationName}`
+                          : isEn
+                            ? 'Pre-Stay Discovery Mode'
+                            : 'Mode Eksplorasi Destinasi'}
+                  </span>
+                </span>
+                {convContext.destinationSlug && (
+                  <Link
+                    href={`/search?destination=${encodeURIComponent(convContext.destinationSlug)}`}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-[var(--border-strong)] hover:border-[var(--ink)] font-semibold text-[var(--text)] transition"
+                  >
+                    <span>{isEn ? 'Sync Map & List' : 'Buka Peta & Daftar'}</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                )}
+              </div>
+              <Link
+                href="/my-stay"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bronze)]/15 text-[var(--bronze)] text-xs font-semibold hover:bg-[var(--bronze)]/25 transition"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>{isEn ? 'My Stay Hub' : 'Hub Menginap Saya'}</span>
+              </Link>
+            </div>
+
             <p className="text-sm text-[var(--text-muted)] leading-relaxed">
               {isEn ? (
                 <>
@@ -613,6 +808,12 @@ function ChatWorkspace() {
                   </span>
                   <div className="max-w-2xl min-w-0 flex-1 space-y-2">
                     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--r-md)] rounded-tl-xs px-5 py-4 shadow-[var(--shadow-soft)] text-[var(--text)] text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
+                      {getToolCompletedLabel(m.tool_called, lang) && (
+                        <div className="mb-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--success)]/12 border border-[var(--success)]/30 text-[11px] font-semibold text-[var(--success)]">
+                          <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                          <span>{getToolCompletedLabel(m.tool_called, lang)}</span>
+                        </div>
+                      )}
                       {renderMessageContent(m.content)}
                       {refCode && (
                         <div className="mt-3 flex items-center gap-2">
@@ -633,6 +834,111 @@ function ChatWorkspace() {
                               </>
                             )}
                           </button>
+                        </div>
+                      )}
+                      {m.special_action?.type === 'confirm_context_switch' && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => sendMessageText(isEn ? 'Yes, switch' : 'Ya, pindah')}
+                            className="h-10 px-4 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-xs font-semibold transition"
+                          >
+                            {isEn
+                              ? `Yes, Switch to ${m.special_action.targetName || 'New Selection'}`
+                              : `Ya, Pindah ke ${m.special_action.targetName || 'Pilihan Baru'}`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => sendMessageText(isEn ? 'No, stay here' : 'Tidak, tetap di sini')}
+                            className="h-10 px-4 rounded-full border border-[var(--border-strong)] text-[var(--text)] text-xs font-semibold hover:bg-[var(--canvas)] transition"
+                          >
+                            {isEn ? 'Stay Here' : 'Tetap di Sini'}
+                          </button>
+                        </div>
+                      )}
+                      {(m.special_action?.type === 'context_switched' ||
+                        m.special_action?.type === 'sync_search_view') &&
+                        (m.special_action.syncUrl || m.special_action.destinationSlug) && (
+                          <div className="mt-3">
+                            <Link
+                              href={
+                                m.special_action.syncUrl ||
+                                `/search?destination=${encodeURIComponent(m.special_action.destinationSlug || '')}`
+                              }
+                              className="h-10 px-4 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-2 transition"
+                            >
+                              <span>{isEn ? 'Sync List & Map View' : 'Sinkronkan Daftar & Peta'}</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </Link>
+                          </div>
+                        )}
+                      {m.special_action?.type === 'availability_result' && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const act = m.special_action;
+                              if (act?.hotelName) setBkgHotelName(act.hotelName);
+                              if (act?.checkIn) setBkgCheckin(act.checkIn);
+                              if (act?.checkOut) setBkgCheckout(act.checkOut);
+                              if (act?.guests) setBkgGuests(act.guests);
+                              if (Array.isArray(act?.roomOptions) && act.roomOptions.length > 0) {
+                                setBkgRoomOptions(act.roomOptions);
+                                setBkgRoomType(act.roomOptions[0].name);
+                              }
+                              setBookingError('');
+                              setBookingModalOpen(true);
+                            }}
+                            className="h-10 px-4 rounded-full bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-2 transition"
+                          >
+                            <span>{isEn ? 'Open Reservation Form' : 'Buka Formulir Reservasi Hotel'}</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                          {m.special_action.bookUrl && (
+                            <Link
+                              href={m.special_action.bookUrl}
+                              className="h-10 px-4 rounded-full border border-[var(--border-strong)] hover:border-[var(--ink)] text-[var(--text)] text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                            >
+                              <span>{isEn ? 'View Hotel Page' : 'Lihat Halaman Hotel'}</span>
+                            </Link>
+                          )}
+                        </div>
+                      )}
+                      {m.special_action?.type === 'booking_link' && m.special_action.url && (
+                        <div className="mt-3">
+                          <Link
+                            href={m.special_action.url}
+                            className="h-10 px-4 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-2 transition"
+                          >
+                            <span>{isEn ? 'Proceed to Room Booking' : 'Lanjut ke Reservasi Kamar'}</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
+                      )}
+                      {m.special_action?.type === 'offer_staff_escalation' && (
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendMessageText(isEn ? 'Yes, escalate to hotel staff' : 'Ya, eskalasi ke staf hotel')
+                            }
+                            className="h-10 px-4 rounded-full bg-[var(--bronze)] text-white text-xs font-semibold inline-flex items-center gap-2 transition"
+                          >
+                            <span>{isEn ? 'Escalate to Hotel Staff' : 'Eskalasi ke Staf Hotel'}</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      {(m.special_action?.type === 'verification_required' ||
+                        m.special_action?.type === 'folio_order_blocked') && (
+                        <div className="mt-3">
+                          <Link
+                            href="/my-stay"
+                            className="h-10 px-4 rounded-full bg-[var(--ink)] text-[var(--text-inverse)] text-xs font-semibold inline-flex items-center gap-2 transition"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>{isEn ? 'Verify on My Stay' : 'Verifikasi di Menginap Saya'}</span>
+                          </Link>
                         </div>
                       )}
                       {m.special_action?.type === 'booking_form' && (
@@ -695,9 +1001,37 @@ function ChatWorkspace() {
             })}
 
             {isSending && (
-              <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] pl-12">
-                <span className="w-2 h-2 rounded-full bg-[var(--bronze)] animate-bounce" />
-                <span>{isEn ? 'Aegora Assist is typing...' : 'Aegora Assist sedang merespons...'}</span>
+              <div className="flex items-start gap-3 min-w-0 aegora-fade-in-up" role="status" aria-live="polite">
+                <span className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--surface)] to-[var(--sand)] border border-[var(--bronze)]/45 text-[var(--bronze)] flex items-center justify-center shrink-0 aegora-halo-orb">
+                  <Sparkles className="w-4 h-4 animate-pulse" strokeWidth={1.75} />
+                </span>
+                <div className="relative overflow-hidden bg-[var(--surface)]/95 backdrop-blur-md border border-[var(--border)] rounded-[var(--r-md)] rounded-tl-xs px-4 py-3 shadow-[var(--shadow-soft)] max-w-md w-full space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-semibold tracking-[0.01em] aegora-shimmer-text">
+                      {sendingStatus ||
+                        (isEn
+                          ? 'Aegora Assist is checking & preparing your answer...'
+                          : 'Aegora Assist sedang memeriksa & menyiapkan jawaban...')}
+                    </span>
+                    <span className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-[var(--bronze)] aegora-wave-dot"
+                        style={{ animationDelay: '0ms' }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-[var(--bronze)] aegora-wave-dot"
+                        style={{ animationDelay: '180ms' }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-[var(--bronze)] aegora-wave-dot"
+                        style={{ animationDelay: '360ms' }}
+                      />
+                    </span>
+                  </div>
+                  <div className="relative h-[2px] w-full rounded-full bg-[var(--sand)]/80 overflow-hidden">
+                    <div className="absolute inset-y-0 left-0 w-2/5 rounded-full bg-gradient-to-r from-transparent via-[var(--bronze)] to-transparent aegora-sheen-beam" />
+                  </div>
+                </div>
               </div>
             )}
             <div ref={bottomRef} />
@@ -950,7 +1284,11 @@ function ChatWorkspace() {
                   <h3 className="font-serif text-xl sm:text-2xl font-semibold text-[var(--text)]">
                     Formulir <span className="italic text-[var(--bronze)]">Reservasi</span> Kamar
                   </h3>
-                  <p className="text-xs text-[var(--text-muted)]">Pemesanan instan tanpa perlu check-in manual</p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {bkgHotelName || convContext.hotelName
+                      ? `${bkgHotelName || convContext.hotelName} · Kamar tersedia & pemesanan instan`
+                      : 'Kamar tersedia · Pemesanan instan tanpa perlu check-in manual'}
+                  </p>
                 </div>
               </div>
               <button
@@ -1047,8 +1385,11 @@ function ChatWorkspace() {
                   onChange={(e) => setBkgRoomType(e.target.value)}
                   className="w-full h-[52px] px-4 rounded-[var(--r-sm)] bg-[var(--surface)] border border-[var(--border-strong)] text-base text-[var(--text)]"
                 >
-                  <option value="Deluxe King Room">Deluxe King Room (IDR 1.250.000++ / malam)</option>
-                  <option value="Executive Club Suite">Executive Club Suite (IDR 2.450.000++ / malam)</option>
+                  {bkgRoomOptions.map((opt) => (
+                    <option key={opt.name} value={opt.name}>
+                      {opt.name} (IDR {opt.nightlyRate.toLocaleString('id-ID')}++ / malam)
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

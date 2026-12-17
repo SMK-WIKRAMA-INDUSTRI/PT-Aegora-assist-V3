@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Suspense, createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 
 export interface AuthUser {
@@ -26,8 +26,15 @@ const AuthContext = createContext<AuthContextValue>({
   logout: async () => {},
 });
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+function RouteAuthSync({ refreshAuth }: { refreshAuth: () => Promise<void> }) {
   const pathname = usePathname();
+  useEffect(() => {
+    void refreshAuth();
+  }, [pathname, refreshAuth]);
+  return null;
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -47,29 +54,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    fetch('/api/auth/me', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active) return;
-        if (data?.authenticated && data?.user) {
-          setUser(data.user);
-        } else {
-          setUser(null);
-        }
-      })
-      .catch(() => {
-        if (active) setUser(null);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [pathname]);
-
   const setAuthUser = useCallback((nextUser: AuthUser | null) => {
     setUser(nextUser);
     setLoading(false);
@@ -86,6 +70,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ user, loading, refreshAuth, setAuthUser, logout }}>
+      <Suspense fallback={null}>
+        <RouteAuthSync refreshAuth={refreshAuth} />
+      </Suspense>
       {children}
     </AuthContext.Provider>
   );

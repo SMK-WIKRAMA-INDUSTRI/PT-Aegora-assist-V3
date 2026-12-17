@@ -156,7 +156,7 @@ export default function ProfilePage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--canvas)]">
-      <PublicNavbar />
+      <PublicNavbar activeNav="profile" />
 
       <main id="main-content" className="flex-1 pb-16">
         {/* PageHero (Section 6.1 & 6.2: Booking saya) */}

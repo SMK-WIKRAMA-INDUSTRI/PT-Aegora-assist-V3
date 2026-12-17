@@ -57,5 +57,15 @@ export function getMidtransConfig() {
     clientKey: isProduction
       ? (process.env.MIDTRANS_PRODUCTION_CLIENT_KEY || process.env.MIDTRANS_CLIENT_KEY || '').trim()
       : (process.env.MIDTRANS_SANDBOX_CLIENT_KEY || process.env.MIDTRANS_CLIENT_KEY || '').trim(),
+    aegoraMerchantId: (process.env.MIDTRANS_AEGORA_MERCHANT_ID || 'AEGORA-PLATFORM-MERCHANT').trim(),
+    snapApiBase: isProduction
+      ? 'https://app.midtrans.com/snap/v1'
+      : 'https://app.sandbox.midtrans.com/snap/v1',
+    coreApiBase: isProduction
+      ? 'https://api.midtrans.com/v2'
+      : 'https://api.sandbox.midtrans.com/v2',
+    snapJsUrl: isProduction
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js',
   };
 }

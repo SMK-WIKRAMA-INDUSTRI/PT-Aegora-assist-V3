@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageContext';
 import { useAuth } from '@/components/AuthContext';
+import PartnerEcosystemPanel, { PropertyGroupSwitcher } from '@/components/PartnerEcosystemPanel';
 import type { ExtractedHotelSummary } from '@/lib/rag';
 
 interface HotelDocRow {
@@ -58,7 +59,8 @@ export default function PartnerHubPage() {
   const { isEn, lang, setLang } = useLanguage();
   const { logout } = useAuth();
 
-  const [tab, setTab] = useState<'pdf' | 'verify' | 'inventory' | 'aitest'>('pdf');
+  const [tab, setTab] = useState<'pdf' | 'verify' | 'inventory' | 'aitest' | 'ecosystem'>('pdf');
+  const [propertyReloadKey, setPropertyReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState('');
 
@@ -327,6 +329,12 @@ export default function PartnerHubPage() {
               {hotel.status}
             </span>
           )}
+          <PropertyGroupSwitcher
+            onSwitched={() => {
+              setPropertyReloadKey((k) => k + 1);
+              void loadAll();
+            }}
+          />
         </div>
         <div className="flex items-center gap-2">
           <Link
@@ -379,6 +387,7 @@ export default function PartnerHubPage() {
             { key: 'verify', icon: CheckCircle2, label: isEn ? '2. Verify & Approve' : '2. Verifikasi & Setujui' },
             { key: 'inventory', icon: Calendar, label: isEn ? '3. Rates, Media & Map' : '3. Harga, Media & Peta' },
             { key: 'aitest', icon: Sparkles, label: isEn ? '4. AI Test (Uji AI)' : '4. Uji AI Concierge' },
+            { key: 'ecosystem', icon: AlertTriangle, label: isEn ? '5. Analytics, Alerts & PMS' : '5. Analitik, Alerts & PMS' },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -799,6 +808,9 @@ export default function PartnerHubPage() {
             )}
           </div>
         )}
+
+        {/* TAB 5: Level 10 Analytics, Proactive Alerts, Omnichannel Notifications & PMS */}
+        {tab === 'ecosystem' && <PartnerEcosystemPanel reloadKey={propertyReloadKey} />}
       </main>
     </div>
   );
